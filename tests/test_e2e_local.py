@@ -395,5 +395,50 @@ class MislabeledHeicTests(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+@unittest.skipUnless(have_pil() and (TOOLS_BIN / "exiftool").exists(),
+                     "PIL/exiftool required for target-size test")
+class TargetSizeTests(unittest.TestCase):
+    def test_image_over_target_is_reduced(self):
+        tmp = Path(tempfile.mkdtemp(prefix="tp_target_"))
+        try:
+            src = tmp / "src"
+            dst = tmp / "dst"
+            work = tmp / "work"
+            src.mkdir()
+            from PIL import Image
+            import random
+            random.seed(21)
+            im = Image.new("RGB", (1600, 1200))
+            # Noisy photo-like image -> large JPEG that needs downscaling/quality reduction.
+            px = im.load()
+            for y in range(1200):
+                for x in range(1600):
+                    px[x, y] = ((x * 7 + random.randrange(60)) % 256,
+                                (y * 5 + random.randrange(60)) % 256,
+                                ((x + y) * 3 + random.randrange(60)) % 256)
+            im.save(src / "big.jpg", "JPEG", quality=98)
+            self.assertGreater((src / "big.jpg").stat().st_size, 400_000)
+            (src / "big.jpg.supplemental-metadata.json").write_text(
+                json.dumps(make_meta("big.jpg", 1650000000, 32.0853, 34.7818)), encoding="utf-8"
+            )
+            cmd = [
+                sys.executable, str(ROOT / "takeout_pipeline.py"),
+                "--src", str(src), "--dst", str(dst),
+                "--work-dir", str(work), "--state", str(work / "state.sqlite"),
+                "--log-dir", str(work / "logs"),
+                "--max-image-bytes", "300000",
+            ]
+            p = subprocess.run(cmd, capture_output=True, text=True, env=tp.tool_env(), timeout=300)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            out_webp = dst / "big.webp"
+            self.assertTrue(out_webp.exists(), list(dst.rglob("*")))
+            self.assertLessEqual(out_webp.stat().st_size, 300000)
+            info = exif(out_webp, "DateTimeOriginal", "GPSLatitude", "GPSLongitude")
+            self.assertEqual(info.get("ExifIFD:DateTimeOriginal"), "2022:04:15 05:20:00")
+            self.assertAlmostEqual(tp._parse_deg(info.get("Composite:GPSLatitude")), 32.0853, places=3)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()

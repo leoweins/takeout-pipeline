@@ -1734,8 +1734,14 @@ def compress_image(
     avif_crf: int,
     avifenc: Optional[str],
     cjpeg: Optional[str] = None,
+    max_bytes: Optional[int] = None,
 ) -> tuple[Path, str, bool]:
-    """Return (output_path, output_ext, transposed). Raises CompressionError."""
+    """Return (output_path, output_ext, transposed). Raises CompressionError.
+
+    If max_bytes is set, the output must be <= max_bytes: quality is reduced
+    first and, if needed, resolution is scaled down while preserving aspect
+    ratio (only as much as necessary, trying to keep the best quality).
+    """
     from PIL import Image, ImageOps, UnidentifiedImageError
 
     fmt = fmt.lower()
@@ -1743,16 +1749,27 @@ def compress_image(
         if not avifenc:
             raise CompressionError("avifenc is not available")
         out = scratch / "out.avif"
-        p = run_cmd(
-            [
-                avifenc, "-c", "aom", "--min", str(avif_crf), "--max", str(avif_crf),
-                "--speed", "6", "--jobs", "all", "-y", "420",
-                str(src), str(out),
-            ],
-            timeout=900, extra_lib=True,
-        )
-        if p.returncode != 0 or not out.exists():
-            raise CompressionError(f"avifenc failed: {safe_error_text((p.stderr or '') + (p.stdout or ''), 800)}")
+
+        def run_avif(crf: int) -> int:
+            p = run_cmd(
+                [
+                    avifenc, "-c", "aom", "--min", str(crf), "--max", str(crf),
+                    "--speed", "6", "--jobs", "all", "-y", "420",
+                    str(src), str(out),
+                ],
+                timeout=900, extra_lib=True,
+            )
+            if p.returncode != 0 or not out.exists():
+                raise CompressionError(f"avifenc failed: {safe_error_text((p.stderr or '') + (p.stdout or ''), 800)}")
+            return out.stat().st_size
+
+        crf = int(avif_crf)
+        size = run_avif(crf)
+        if max_bytes is not None and size > max_bytes:
+            for crf2 in range(min(60, crf + 8), 64, 8):
+                size = run_avif(crf2)
+                if size <= max_bytes:
+                    break
         return out, ".avif", False
 
     try:
@@ -1775,39 +1792,48 @@ def compress_image(
                 # After pixel rotation, orientation must be normal (1); JSON tags are written later.
                 img.info.pop("exif", None)
                 exif_bytes = None
-            if fmt in ("webp", "jpg", "jpeg", "mozjpeg"):
-                if fmt == "webp":
-                    out = scratch / "out.webp"
-                    work = img
-                    if work.mode not in ("RGB", "RGBA"):
-                        work = work.convert("RGBA" if "A" in work.getbands() or "transparency" in work.info else "RGB")
-                    kw: dict[str, Any] = {"quality": int(quality), "method": 6}
+            if fmt not in ("webp", "jpg", "jpeg", "mozjpeg"):
+                raise CompressionError(f"unsupported image format {orig_format or src.suffix}")
+
+            if fmt == "webp":
+                out = scratch / "out.webp"
+                out_ext = ".webp"
+                work = img
+                if work.mode not in ("RGB", "RGBA"):
+                    work = work.convert("RGBA" if "A" in work.getbands() or "transparency" in work.info else "RGB")
+
+                def encode(im_variant, q: int) -> int:
+                    kw: dict[str, Any] = {"quality": int(q), "method": 6}
                     if exif_bytes:
                         kw["exif"] = exif_bytes
                     if icc:
                         kw["icc_profile"] = icc
                     if xmp:
                         kw["xmp"] = xmp
-                    work.save(out, "WEBP", **kw)
-                    return out, ".webp", transposed
-                else:
-                    out = scratch / "out.jpg"
-                    work = img
-                    if work.mode in ("RGBA", "LA") or (work.mode == "P" and "transparency" in work.info):
-                        rgba = work.convert("RGBA")
-                        bg = Image.new("RGB", rgba.size, (255, 255, 255))
-                        bg.paste(rgba, mask=rgba.split()[-1])
-                        work = bg
-                    elif work.mode != "RGB":
-                        work = work.convert("RGB")
-                    if fmt == "mozjpeg":
-                        if not cjpeg:
-                            raise CompressionError("mozjpeg cjpeg is not available")
-                        ppm = scratch / "in.ppm"
-                        work.save(ppm, "PPM")
+                    im_variant.save(out, "WEBP", **kw)
+                    return out.stat().st_size
+            else:
+                out = scratch / "out.jpg"
+                out_ext = ".jpg"
+                work = img
+                if work.mode in ("RGBA", "LA") or (work.mode == "P" and "transparency" in work.info):
+                    rgba = work.convert("RGBA")
+                    bg = Image.new("RGB", rgba.size, (255, 255, 255))
+                    bg.paste(rgba, mask=rgba.split()[-1])
+                    work = bg
+                elif work.mode != "RGB":
+                    work = work.convert("RGB")
+
+                if fmt == "mozjpeg":
+                    if not cjpeg:
+                        raise CompressionError("mozjpeg cjpeg is not available")
+                    ppm = scratch / "in.ppm"
+
+                    def encode(im_variant, q: int) -> int:
+                        im_variant.save(ppm, "PPM")
                         p = run_cmd(
                             [
-                                cjpeg, "-quality", str(int(quality)), "-optimize", "-progressive",
+                                cjpeg, "-quality", str(int(q)), "-optimize", "-progressive",
                                 "-outfile", str(out), str(ppm),
                             ],
                             timeout=300,
@@ -1817,15 +1843,63 @@ def compress_image(
                                 "mozjpeg cjpeg failed: "
                                 + safe_error_text((p.stderr or "") + (p.stdout or ""), 800)
                             )
-                        return out, ".jpg", transposed
-                    kw = {"quality": int(quality), "optimize": True, "progressive": True}
-                    if exif_bytes:
-                        kw["exif"] = exif_bytes
-                    if icc:
-                        kw["icc_profile"] = icc
-                    work.save(out, "JPEG", **kw)
-                    return out, ".jpg", transposed
-            raise CompressionError(f"unsupported image format {orig_format or src.suffix}")
+                        return out.stat().st_size
+                else:
+                    def encode(im_variant, q: int) -> int:
+                        kw: dict[str, Any] = {"quality": int(q), "optimize": True, "progressive": True}
+                        if exif_bytes:
+                            kw["exif"] = exif_bytes
+                        if icc:
+                            kw["icc_profile"] = icc
+                        im_variant.save(out, "JPEG", **kw)
+                        return out.stat().st_size
+
+            size = encode(work, quality)
+            if max_bytes is None or size <= max_bytes:
+                return out, out_ext, transposed
+
+            # Step 1: reduce quality at full resolution (respecting a floor).
+            tried = {int(quality)}
+            for q in (int(quality) - 10, int(quality) - 20, int(quality) - 30):
+                q = max(45, q)
+                if q in tried:
+                    continue
+                tried.add(q)
+                size = encode(work, q)
+                if size <= max_bytes:
+                    return out, out_ext, transposed
+
+            # Step 2: scale down gradually, keeping a good quality setting.
+            base = work
+            cur_w, cur_h = work.size
+            cur_quality = max(45, min(int(quality), 78))
+            attempts = 0
+            while attempts < 12 and max(cur_w, cur_h) > 480:
+                attempts += 1
+                ratio = (max_bytes / max(size, 1)) ** 0.5 * 0.97
+                ratio = max(0.5, min(0.92, ratio))
+                nw = max(1, int(cur_w * ratio))
+                nh = max(1, int(cur_h * ratio))
+                base = work.resize((nw, nh), Image.LANCZOS)
+                cur_w, cur_h = nw, nh
+                size = encode(base, cur_quality)
+                if size <= max_bytes:
+                    return out, out_ext, transposed
+                if size <= max_bytes * 1.35 and cur_quality > 50:
+                    q2 = max(45, cur_quality - 12)
+                    size = encode(base, q2)
+                    if size <= max_bytes:
+                        return out, out_ext, transposed
+
+            # Step 3: last-resort lower quality at the smallest reached resolution.
+            for q in (50, 40, 30):
+                size = encode(base, q)
+                if size <= max_bytes:
+                    return out, out_ext, transposed
+            raise CompressionError(
+                f"could not compress below target {max_bytes} bytes "
+                f"(best {size} bytes at {cur_w}x{cur_h})"
+            )
     except CompressionError:
         raise
     except (UnidentifiedImageError, OSError, ValueError) as e:
@@ -2220,6 +2294,7 @@ class Config:
     audio_bitrate: str = "128k"
     image_format: str = "webp"
     image_quality: int = 85
+    max_image_bytes: int = int(1.5 * 1024 * 1024)
     avif_crf: int = 30
     timezone_mode: str = "utc"
     state_path: Path = field(default_factory=lambda: DEFAULT_WORK / "state.sqlite")
@@ -2429,6 +2504,37 @@ class Pipeline:
             os.replace(tmp, out)
             return str(out)
 
+    def delete_destination(self, dst_full: str) -> None:
+        """Delete a pipeline-created destination file (used only when replacing a reprocessed output)."""
+        if not dst_full:
+            return
+        if is_remote(dst_full):
+            base = self.cfg.dst.rstrip("/")
+            if not (dst_full == base or dst_full.startswith(base + "/")):
+                raise RuntimeError(f"refusing to delete path outside --dst: {dst_full}")
+            if self.rcd is not None:
+                try:
+                    remote, rel = _split_remote_path(dst_full)
+                    self.rcd.post(
+                        "operations/deletefile",
+                        {"fs": remote + ":", "remote": norm_rel(rel)},
+                        timeout=300,
+                    )
+                    return
+                except Exception:
+                    pass
+            p = run_cmd(
+                [self.rclone or "rclone", "deletefile", dst_full, "--retries", "3"],
+                timeout=300,
+            )
+            if p.returncode != 0:
+                raise RuntimeError(f"rclone deletefile failed: {safe_error_text(p.stderr, 600)}")
+        else:
+            base = str(Path(self.cfg.dst).expanduser())
+            if not str(Path(dst_full).resolve()).startswith(str(Path(base).resolve())):
+                raise RuntimeError(f"refusing to delete path outside --dst: {dst_full}")
+            Path(dst_full).unlink(missing_ok=True)
+
     def _resolve_dst_collision(self, item: MediaItem, candidate: str) -> str:
         candidate = norm_rel(candidate)
         if self.state is None:
@@ -2493,6 +2599,13 @@ class Pipeline:
         tags_from_orig: Optional[Path] = None
         disk_need = max(item.size * 2 + 100 * 1024 * 1024, 256 * 1024 * 1024)
         disk_acquired = False
+        image_max_bytes: Optional[int] = None
+        if is_image and self.cfg.max_image_bytes > 0 and item.size > self.cfg.max_image_bytes:
+            # Hard target for large images, while still requiring <=95% of source.
+            image_max_bytes = min(self.cfg.max_image_bytes, int(item.size * MAX_OUTPUT_RATIO))
+        # Only set when an already-done item is being reprocessed (e.g. image
+        # larger than --max-image-bytes); used to remove the superseded output.
+        old_dst_full = prior.get("dst_path") if (prior and prior.get("status") == "done") else None
         try:
             # Disk-space guard shared by all concurrent item workers: temp needs
             # source + output + headroom, and ZIP cache downloads reserve too.
@@ -2577,10 +2690,15 @@ class Pipeline:
                         avif_crf=self.cfg.avif_crf,
                         avifenc=self.avifenc,
                         cjpeg=self.cjpeg,
+                        max_bytes=image_max_bytes,
                     )
                     final_candidate = (cand, cand_ext, transposed)
                     cand_size = cand.stat().st_size
-                    if cand_size <= MAX_OUTPUT_RATIO * item.size and cand_size < item.size:
+                    if (
+                        cand_size <= MAX_OUTPUT_RATIO * item.size
+                        and cand_size < item.size
+                        and (image_max_bytes is None or cand_size <= image_max_bytes)
+                    ):
                         final, out_ext, transposed = final_candidate
                         action = "compressed"
                         out_size = cand_size
@@ -2593,9 +2711,12 @@ class Pipeline:
                         out_ext = None
                         out_size = orig.stat().st_size
                         transposed = False
+                        target_note = (
+                            f", target {human_bytes(image_max_bytes)}" if image_max_bytes is not None else ""
+                        )
                         self.rlog.info(
                             f"[keep-original] image {item.rel_path}: compressed {cand_size} "
-                            f"> 95% of {item.size} ({cand_size/item.size*100:.1f}%)"
+                            f"> 95% of {item.size} ({cand_size/item.size*100:.1f}%{target_note})"
                         )
                 except CompressionError as e:
                     self.rlog.error(
@@ -2682,6 +2803,17 @@ class Pipeline:
                 item, dst_full, json_dst,
                 action, out_size, self.run_id, prior_attempts,
             )
+            if old_dst_full and old_dst_full != dst_full:
+                try:
+                    self.delete_destination(old_dst_full)
+                    self.rlog.info(
+                        f"[reprocess] removed old larger destination {old_dst_full} "
+                        f"(replaced by {dst_rel})"
+                    )
+                except Exception as e:
+                    self.rlog.warning(
+                        f"[warn] could not remove old destination {old_dst_full} after reprocess: {e}"
+                    )
             with self._dst_lock:
                 if self._reserved_dst.get(dst_rel) == item.item_key:
                     self._reserved_dst.pop(dst_rel, None)
@@ -2904,6 +3036,18 @@ class Pipeline:
                 duplicate_items.append((item, canon))
                 continue
             if prior and prior.get("status") == "done":
+                if (
+                    self.cfg.max_image_bytes > 0
+                    and item.is_image
+                    and PurePosixPath(item.rel_path).suffix.lower() in PIL_COMPRESSIBLE
+                    and int(prior.get("out_size") or 0) > self.cfg.max_image_bytes
+                ):
+                    self.rlog.info(
+                        f"[reprocess {n}/{len(media)}] image over {human_bytes(self.cfg.max_image_bytes)}: "
+                        f"{item.rel_path} ({human_bytes(prior.get('out_size'))})"
+                    )
+                    pending_raw.append((item, prior))
+                    continue
                 summary["skipped_done"] += 1
                 self.rlog.info(f"[skip {n}/{len(media)}] already done: {item.rel_path} -> {prior.get('dst_path')}")
                 continue
@@ -3266,6 +3410,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--audio-bitrate", default="128k")
     p.add_argument("--image-format", default="webp", choices=["webp", "jpg", "jpeg", "mozjpeg", "avif"])
     p.add_argument("--image-quality", type=int, default=85)
+    p.add_argument("--max-image-bytes", type=int, default=int(1.5 * 1024 * 1024),
+                   help="Target maximum output size for images in bytes (default 1.5 MiB; 0 disables). "
+                        "Images larger than this are re-encoded/resized until they fit.")
     p.add_argument("--avif-crf", type=int, default=30)
     p.add_argument("--timestamp-timezone", choices=["utc", "local"], default="utc",
                    help="Timezone used when formatting photoTakenTime.timestamp for EXIF (mtime is always epoch)")
@@ -3309,6 +3456,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         audio_bitrate=args.audio_bitrate,
         image_format=args.image_format,
         image_quality=args.image_quality,
+        max_image_bytes=max(0, args.max_image_bytes),
         avif_crf=args.avif_crf,
         timezone_mode=args.timestamp_timezone,
         state_path=Path(args.state).expanduser(),
