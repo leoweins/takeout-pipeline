@@ -1,0 +1,21 @@
+# Runtime data, state, logs, caches and downloaded media
+work/
+__pycache__/
+*.py[cod]
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.log
+.venv*/
+venv/
+# Local binaries / tool downloads (install per README)
+tools/
+# Secrets and local notification config
+.env
+*.env
+ntfy.env
+.podcast.env
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
