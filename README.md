@@ -451,19 +451,36 @@ tmux new-session -d -s takeout-full \
 
 ## ניטור, ntfy והתראות
 
-### `monitor_status.py`
+### `monitor_status.py` — ניטור מאוחד (סטטוס שעתי + watchdog)
 
-סקריפט קריאה-בלבד (לא משנה state/לוגים), אידאלי ל-cron/אוטומציה:
+סקריפט אחד (קריאה בלבד של state/logים) משמש גם לדוח סטטוס וגם כ-watchdog מתוזמן:
 
 ```bash
 cd ~/takeout-pipeline
-python3 monitor_status.py                 # דוח טקסטואלי
-python3 monitor_status.py --ntfy          # גם שליחה ל-ntfy
+python3 monitor_status.py --cron          # מצב cron: בדיקות כל 10 דקות + דוח שעתי 10-22 + התראות ntfy
+python3 monitor_status.py                 # דוח טקסטואלי מלא עכשיו
+python3 monitor_status.py --ntfy          # דוח מלא + שליחה מיידית ל-ntfy
 python3 monitor_status.py --json          # פלט JSON למכונות
 python3 monitor_status.py --no-onedrive   # דילוג על rclone about (מהיר יותר)
 ```
 
-הדוח כולל:
+**מצב `--cron`** (זה מה שמותקן ב-crontab, כל 10 דקות):
+- בכל ריצה בודק תקלות חמורות ושולח ntfy *רק אם יש בעיה*:
+  - התהליך אינו רץ ונותרו פריטים,
+  - התהליך חי אך אין התקדמות (לא הושלם/נכשל אף פריט) יותר מ-`--no-progress-minutes` (ברירת מחדל 45),
+  - שורות שגיאה חמורות חדשות ב-`errors.log` (offsett מצטבר; מדלג על fallbackים תמימים),
+  - מקום דיסק נמוך מ-`--disk-min-gb` (ברירת מחדל 3GB),
+  - סיום ריצה — פעם אחת נשלח הסיכום הסופי (`last_summary.txt`) גם מחוץ לשעות 10–22.
+- **בשעות 10:00–22:00 (שעון ישראל), פעם בשעה** (slot ייחודי לפי שעה), נשלח דוח סטטוס מלא ל-ntfy —
+  גם אם הכול תקין — בדיוק כמו הבדיקה השעתית הקודמת, אך **ללא מודל שפה**.
+- **קריאה למודל שפה רק בתקלה אמיתית:** אם יש התראת בעיה (תהליך מת/אין התקדמות/שגיאה חמורה), הסקריפט
+  מפעיל ברקע `opencode run --session <session> --auto "<התראה + הוראות>"` (עם cooldown של 30 דקות
+  בין קריאות, `--llm-cooldown-minutes`) כדי שה-agent יבדוק, ינסה לתקן/להפעיל מחדש וידווח. אין קריאות
+  קריאות LLM שגרתיות. אפשר לבטל עם `--no-llm` או לשנות סשן עם `--llm-session`.
+- מצב/cooldowns/offset נשמרים ב-`work/watchdog_state.json`; פלט cron נכתב ל-`work/logs/watchdog.log`,
+  ופלט קריאות ה-LLM ל-`work/logs/watchdog_llm.log`.
+
+הדוח (מלא/שעתי) כולל:
 - האם התהליך/tmux/rclone rcd/serve חיים.
 - התקדמות: `[item X/Y]` מהלוג, `done`, `duplicate_skipped`, `failed` מה-state.
 - קצב בשעה האחרונה (תמונות/וידאו) ו-ETA גס.
@@ -489,36 +506,14 @@ NTFY_URL=https://ntfy.sh/your-private-topic
 הודעת ntfy נשלחת ב-POST עם `Title`, `Tags`, `Priority`; אם אין הגדרה — הסקריפט מדפיס הודעה
 `ntfy not configured` ואינו נכשל.
 
-### Watchdog ברמת המכונה (cron)
-
-בנוסף לאוטומציה של OpenCode, פועל `watchdog_alert.py` מלוח ה-cron של המשתמש כל 10 דקות (`*/10 * * * *`),
-עצמאי מכל סשן/שיחת OpenCode:
-
-```bash
-cd ~/takeout-pipeline && /usr/bin/python3 watchdog_alert.py --ntfy
-```
-
-הוא מתריע ב-ntfy (עם cooldown למניעת ספאם) על:
-- התהליך אינו רץ ונותרו פריטים (לפי הלוג),
-- התהליך חי אך אין התקדמות (לא הושלם/נכשל פריט) יותר מ-`--no-progress-minutes` (ברירת מחדל 45),
-- שורות שגיאה חמורות חדשות ב-`errors.log` (מדלג על fallbackים תמימים),
-- מקום דיסק נמוך מ-`--disk-min-gb` (ברירת מחדל 3GB),
-- **סיום ריצה:** שולח פעם אחת את הסיכום הסופי (`last_summary.txt`) ל-ntfy גם מחוץ לשעות 10–22.
-
-מצב ה-watchdog נשמר ב-`work/watchdog_state.json` (offset של `errors.log`, זמני התראה אחרונים, `finished_notified`),
-והלוג ב-`work/logs/watchdog.log`. בסיום הריצה האוטומציה השעתית מזהה `finished`, שולחת סיכום, ומוחקת את עצמה,
-כך שדוחות שעתיים מפסיקים לאחר מכן (ה-watchdog ממשיך לבדוק בלי לשלוח אם אין התראות).
-
-### תזמון שעתי (אוטומציה)
-
-בסביבה האישית הופעלה אוטומציה cron בשעות 10:00–22:00 שעון ישראל (`0 10-22 * * *`, `Asia/Jerusalem`)
-שמריצה את `monitor_status.py --ntfy`, מפעילה מחדש את ה-tmux אם התהליך מת ונותרו פריטים, בודקת שגיאות
-חמורות חדשות, ומדווחת גם בשיחה. אפשר להחליף ב-cron רגיל:
+### התקנת ה-cron (מאוחד)
 
 ```cron
-0 10-22 * * * cd /path/to/takeout-pipeline && python3 monitor_status.py --ntfy >> work/logs/monitor.log 2>&1
+*/10 * * * * cd /path/to/takeout-pipeline && /usr/bin/python3 monitor_status.py --cron >> work/logs/watchdog.log 2>&1
 ```
 
+- ריצה זו מכסה גם את הדוח השעתי (10–22) וגם את ההתראות (כל 10 דקות) — אין צורך באוטומציית OpenCode נפרדת.
+- בסיום הריצה הדוח השעתי מפסיק (הסקריפט שולח סיכום סופי פעם אחת, ואז שותק כשאין התראות).
 - הסקריפט אינו חושף טוקנים/קונפיג. אין לשמור קובצי `ntfy.env`/`.podcast.env` ב-git (ראה `.gitignore`).
 
 ---
@@ -544,8 +539,7 @@ python3 -m unittest discover -s tests -v
 ```
 takeout-pipeline/
 ├── takeout_pipeline.py     # הפייפליין הראשי (CLI, סריקה, JSON, ExifTool, דחיסה, דדופ, העלאה, state)
-├── monitor_status.py       # ניטור התקדמות + ntfy
-├── watchdog_alert.py       # watchdog מלוח cron: התראות ntfy על תקלות/סיום
+├── monitor_status.py       # ניטור מאוחד: דוח שעתי + watchdog + קריאת LLM רק בתקלה
 ├── check_env.sh            # בדיקת סביבה/כלים (לא מדפיס טוקנים)
 ├── README.md
 ├── docs/

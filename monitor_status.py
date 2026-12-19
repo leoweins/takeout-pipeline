@@ -376,12 +376,272 @@ def send_ntfy(text: str, cfg: dict | None = None) -> tuple[bool, str]:
         return False, f"send failed: {type(e).__name__}: {e}"
 
 
+# ---------------------------------------------------------------------------
+# Merged machine-level watchdog (cron every 10 min) + hourly ntfy status
+# ---------------------------------------------------------------------------
+
+WATCHDOG_STATE = WORK / "watchdog_state.json"
+LLM_LOG = LOGS / "watchdog_llm.log"
+DEFAULT_LLM_SESSION = "ses_d74345d64ffd63nbJo1YnEo2KI"
+
+
+def load_wd_state(path: Path) -> dict:
+    state = {"errors_offset": ERRORS.stat().st_size if ERRORS.exists() else 0}
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                state.update(data)
+        except Exception:
+            pass
+    return state
+
+
+def save_wd_state(path: Path, state: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+
+
+def parse_iso_utc(value: str | None) -> dt.datetime | None:
+    if not value:
+        return None
+    try:
+        t = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if t.tzinfo is None:
+            t = t.replace(tzinfo=dt.timezone.utc)
+        return t.astimezone(dt.timezone.utc)
+    except Exception:
+        return None
+
+
+def cooldown_ok(last_iso: str | None, now: dt.datetime, minutes: int) -> bool:
+    last = parse_iso_utc(last_iso)
+    if last is None:
+        return True
+    return (now - last).total_seconds() >= minutes * 60
+
+
+def spawn_llm_alert(prompt_text: str, args) -> tuple[bool, str]:
+    if args.no_llm:
+        return False, "llm disabled"
+    opencode = os.environ.get("OPENCODE_BIN") or str(Path.home() / ".opencode" / "bin" / "opencode")
+    if not Path(opencode).exists():
+        found = shutil.which("opencode")
+        opencode = found or ""
+    if not opencode:
+        return False, "opencode binary not found"
+    session = args.llm_session or os.environ.get("TAKEOUT_LLM_SESSION") or DEFAULT_LLM_SESSION
+    cmd = [opencode, "run", "--session", session, "--auto", prompt_text]
+    env = os.environ.copy()
+    env["HOME"] = str(Path.home())
+    env["PATH"] = f"{Path.home() / '.opencode' / 'bin'}:{Path.home() / '.local' / 'bin'}:{env.get('PATH', '')}"
+    try:
+        LOGS.mkdir(parents=True, exist_ok=True)
+        with LLM_LOG.open("a", encoding="utf-8") as logf:
+            logf.write(f"\n=== {dt.datetime.now(ISRAEL).isoformat()} LLM alert ===\n")
+            logf.flush()
+            subprocess.Popen(
+                cmd, stdout=logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                start_new_session=True, env=env,
+            )
+        return True, f"spawned opencode run (session={session})"
+    except Exception as e:
+        return False, f"spawn failed: {type(e).__name__}: {e}"
+
+
+def run_cron(args) -> int:
+    state_path = Path(args.state_file)
+    state = load_wd_state(state_path)
+    now = dt.datetime.now(dt.timezone.utc)
+    now_il = now.astimezone(ISRAEL)
+    alive = proc_alive(r"python3 -u takeout_pipeline.py")
+    lg = read_log_info()
+    st = read_state(lg.get("run_start_utc"))
+    alerts: list[tuple[str, str, bool]] = []  # (title, body, triggers_llm)
+
+    # 1) New serious errors since last check (incremental via byte offset).
+    if ERRORS.exists():
+        try:
+            size = ERRORS.stat().st_size
+            offset = int(state.get("errors_offset", 0))
+            if size < offset:
+                offset = 0
+            with ERRORS.open("rb") as fh:
+                fh.seek(offset)
+                new_raw = fh.read().decode("utf-8", errors="replace")
+            state["errors_offset"] = size
+            serious = [l for l in new_raw.splitlines() if l.strip() and not is_benign_fallback(l)]
+            if serious and cooldown_ok(state.get("last_error_alert"), now, args.alert_cooldown_minutes):
+                alerts.append((
+                    f"❌ שגיאות חדשות: {len(serious)}",
+                    serious[-1][:300],
+                    True,
+                ))
+                state["last_error_alert"] = now.isoformat()
+        except Exception as e:
+            alerts.append(("⚠️ watchdog", f"failed reading errors.log: {type(e).__name__}: {e}", False))
+
+    # 2) Process dead with work remaining.
+    remaining = None
+    if lg.get("last_item") is not None and lg.get("pending_total"):
+        remaining = max(0, int(lg["pending_total"]) - int(lg["last_item"]))
+    if not alive and not lg.get("finished"):
+        if remaining is None or remaining > 0:
+            if cooldown_ok(state.get("last_dead_alert"), now, args.alert_cooldown_minutes):
+                alerts.append((
+                    "🛑 תהליך Takeout pipeline אינו רץ",
+                    f"נותרו כ-{remaining if remaining is not None else '?'} פריטים לפי הלוג. "
+                    "כדאי לבדוק errors.log ולהפעיל מחדש את tmux takeout-full.",
+                    True,
+                ))
+                state["last_dead_alert"] = now.isoformat()
+        state["last_noprogress_alert"] = None
+    else:
+        state["last_dead_alert"] = None
+
+    # 3) Alive but no progress for too long.
+    if alive and not lg.get("finished"):
+        last_upd = parse_iso_utc(st.get("last_update"))
+        if last_upd is None and lg.get("last_ts") is not None:
+            try:
+                last_upd = lg["last_ts"].replace(tzinfo=ISRAEL).astimezone(dt.timezone.utc)
+            except Exception:
+                last_upd = None
+        if last_upd is not None:
+            age_min = (now - last_upd).total_seconds() / 60.0
+            if age_min > args.no_progress_minutes:
+                if cooldown_ok(state.get("last_noprogress_alert"), now, args.alert_cooldown_minutes):
+                    alerts.append((
+                        "⏳ אין התקדמות ב-Takeout pipeline",
+                        f"התהליך חי אך לא הושלם/נכשל אף פריט מזה {age_min:.0f} דקות. "
+                        "ייתכן תקיעה בהורדת ZIP, קידוד וידאו ארוך או שגיאה.",
+                        True,
+                    ))
+                    state["last_noprogress_alert"] = now.isoformat()
+            else:
+                state["last_noprogress_alert"] = None
+
+    # 4) Low disk space.
+    try:
+        free = shutil.disk_usage(SCRIPT_DIR).free
+        if free < args.disk_min_gb * 1024**3:
+            if cooldown_ok(state.get("last_disk_alert"), now, args.alert_cooldown_minutes):
+                alerts.append((
+                    "💾 מקום דיסק נמוך",
+                    f"פנויים רק {human(free)} בדיסק של takeout-pipeline.",
+                    False,
+                ))
+                state["last_disk_alert"] = now.isoformat()
+        else:
+            state["last_disk_alert"] = None
+    except Exception:
+        pass
+
+    # 5) Completion summary once (also works outside 10-22 hours).
+    if lg.get("finished") and not alive and not state.get("finished_notified"):
+        summary_txt = ""
+        sum_path = LOGS / "last_summary.txt"
+        if sum_path.exists():
+            try:
+                summary_txt = sum_path.read_text(encoding="utf-8", errors="replace").strip()
+            except Exception:
+                summary_txt = ""
+        if not summary_txt:
+            report, _data = build_report(include_onedrive=False)
+            summary_txt = report
+        alerts.append(("🏁 Takeout pipeline הסתיים", summary_txt[:3300], False))
+        state["finished_notified"] = True
+        state["finished_at"] = now.isoformat()
+
+    # 6) Hourly full status (10:00-22:00 Israel time), once per hour slot.
+    hourly_due = False
+    report_txt = ""
+    slot = now_il.strftime("%Y-%m-%d-%H")
+    if (
+        not args.no_hourly
+        and 10 <= now_il.hour <= 22
+        and state.get("last_hourly_slot") != slot
+        and not (lg.get("finished") and not alive)
+    ):
+        report_txt, _data = build_report(include_onedrive=True)
+        hourly_due = True
+        state["last_hourly_slot"] = slot
+
+    # 7) Compose & send notifications.
+    stamp = now_il.strftime("%d/%m %H:%M")
+    sent_msg = "n/a"
+    if alerts or hourly_due:
+        parts = []
+        if alerts:
+            parts.append(f"🚨 Takeout Pipeline Watchdog — {stamp} (IL)")
+            for title, body, _ in alerts:
+                parts.append(f"\n{title}\n{body}")
+        if hourly_due:
+            if parts:
+                parts.append("\n──────────────\n")
+            parts.append(report_txt)
+        msg = "\n".join(parts)[:3900]
+        if args.no_notify:
+            sent_msg = "not sent (--no-notify)"
+        else:
+            ok, sent_msg = send_ntfy(msg)
+        print(f"[{stamp}] sent={sent_msg} alerts={len(alerts)} hourly={hourly_due}")
+        for title, body, _ in alerts:
+            print(f"  ALERT {title}: {body[:200]}")
+    else:
+        print(f"[{stamp}] ok alive={alive} remaining={remaining}")
+
+    # 8) Call the LLM agent only for real problem alerts (rate-limited).
+    problem_alerts = [a for a in alerts if a[2]]
+    if problem_alerts and not args.no_llm:
+        cooldown_min = args.llm_cooldown_minutes
+        if cooldown_ok(state.get("last_llm_call"), now, cooldown_min):
+            alert_summary = "\n".join(f"- {t}: {b}" for t, b, _ in problem_alerts)[:1200]
+            prompt_text = (
+                "התראת watchdog אוטומטית מ-cron עבור Takeout pipeline.\n"
+                f"{alert_summary}\n\n"
+                "הרץ: cd /home/leoweins/takeout-pipeline && python3 monitor_status.py --no-onedrive "
+                "כדי לראות את המצב המלא. אם התהליך אינו רץ ונותרו פריטים — הפעל מחדש את הריצה ב-tmux session "
+                "בשם takeout-full עם הפקודה: python3 -u takeout_pipeline.py --src gdrive:Takeout "
+                "--dst onedrive:Media_Archive --video-backend docker-vaapi --vaapi-qp 30, כשהפלט נכתב לקובץ "
+                "work/logs/run_full_<UTC>.log ועדכן את work/last_run_log.txt. אם יש שגיאות חמורות חדשות — "
+                "בדוק את סוף work/logs/errors.log והלוג וטפל בזהירות בלי למחוק או לשנות קבצים במקור (Google Drive) "
+                "ובלי לשנות פרופיל/איכות ללא אישור המשתמש. אל תחשוף טוקנים או פרטי rclone config. "
+                "תמיד שלח דוח קצר גם כאן בשיחה."
+            )
+            ok, msg = spawn_llm_alert(prompt_text, args)
+            state["last_llm_call"] = now.isoformat()
+            print(f"  LLM: {msg}")
+
+    save_wd_state(state_path, state)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Takeout pipeline progress monitor")
-    ap.add_argument("--ntfy", action="store_true", help="Also send the report to ntfy")
+    ap = argparse.ArgumentParser(description="Takeout pipeline progress monitor + merged watchdog")
+    ap.add_argument("--ntfy", action="store_true", help="Also send the (full) report to ntfy")
     ap.add_argument("--json", action="store_true", help="Print JSON data instead of text report")
     ap.add_argument("--no-onedrive", action="store_true", help="Skip rclone about onedrive query")
+    ap.add_argument("--cron", action="store_true", help="Merged cron mode: 10-min checks + hourly status 10-22 + alerts")
+    ap.add_argument("--state-file", default=str(WATCHDOG_STATE))
+    ap.add_argument("--no-progress-minutes", type=int, default=45)
+    ap.add_argument("--alert-cooldown-minutes", type=int, default=60)
+    ap.add_argument("--disk-min-gb", type=float, default=3.0)
+    ap.add_argument("--llm-session", default=DEFAULT_LLM_SESSION)
+    ap.add_argument("--llm-cooldown-minutes", type=int, default=30)
+    ap.add_argument("--no-llm", action="store_true", help="Do not spawn the LLM agent on problem alerts")
+    ap.add_argument("--no-notify", action="store_true", help="Cron mode: skip ntfy (for testing)")
+    ap.add_argument("--no-hourly", action="store_true", help="Cron mode: skip hourly full status")
+    ap.add_argument("--test-ntfy", action="store_true", help="Send a test ntfy message and exit")
     args = ap.parse_args(argv)
+    if args.test_ntfy:
+        ok, msg = send_ntfy("✅ Takeout Pipeline Monitor/Watchdog הותקן ופועל (בדיקת ntfy).")
+        print(f"[ntfy-test] {msg}")
+        return 0 if ok else 1
+    if args.cron:
+        return run_cron(args)
     report, data = build_report(include_onedrive=not args.no_onedrive)
     if args.ntfy:
         ok, msg = send_ntfy(report)
