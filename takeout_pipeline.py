@@ -504,6 +504,8 @@ class HttpRangeReader:
         self._proc: Optional[subprocess.Popen] = None
         self._tl = threading.local()
         self._start_lock = threading.Lock()
+        self._broken_remotes: set[str] = set()
+        self._broken_lock = threading.Lock()
         self._start()
 
     def _start(self) -> None:
@@ -573,9 +575,76 @@ class HttpRangeReader:
                     self.logger.warning("[http] rclone serve http exited; restarting")
                 self._start()
 
+    def _is_broken(self, remote: str) -> bool:
+        with self._broken_lock:
+            return remote in self._broken_remotes
+
+    def _mark_broken(self, remote: str, reason: Exception) -> None:
+        with self._broken_lock:
+            first = remote not in self._broken_remotes
+            self._broken_remotes.add(remote)
+        if first and self.logger:
+            self.logger.warning(
+                f"[http] range reader failed for {PurePosixPath(remote).name} "
+                f"({safe_error_text(str(reason), 200)}); falling back to rclone cat ranged reads"
+            )
+
+    def _cat_range_bytes(self, remote: str, offset: int, count: int, *, timeout: float = 300.0) -> bytes:
+        p = subprocess.run(
+            [
+                self.rclone, "cat", remote, "--offset", str(offset), "--count", str(count),
+                "--retries", "3", "--low-level-retries", "5", "--contimeout", "30s", "--timeout", "5m",
+            ],
+            capture_output=True, env=tool_env(), timeout=timeout,
+        )
+        if p.returncode != 0:
+            raise RuntimeError(
+                f"rclone cat range failed for {remote} @{offset}+{count}: "
+                f"{safe_error_text(p.stderr.decode('utf-8', 'replace'), 600)}"
+            )
+        if len(p.stdout) != count:
+            raise RuntimeError(
+                f"short rclone cat range for {remote} @{offset}+{count}: got {len(p.stdout)}"
+            )
+        return p.stdout
+
+    def _iter_cat_range(self, remote: str, offset: int, count: int, chunk_size: int = 1024 * 1024):
+        cmd = [
+            self.rclone, "cat", remote, "--offset", str(offset), "--count", str(count),
+            "--retries", "3", "--low-level-retries", "5", "--contimeout", "30s", "--timeout", "5m",
+        ]
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=tool_env())
+        assert p.stdout is not None
+        total = 0
+        try:
+            while True:
+                chunk = p.stdout.read(chunk_size)
+                if not chunk:
+                    break
+                total += len(chunk)
+                yield chunk
+            err = p.stderr.read() if p.stderr else b""
+            rc = p.wait()
+        finally:
+            if p.poll() is None:
+                p.kill()
+                try:
+                    p.wait(timeout=5)
+                except Exception:
+                    pass
+        if rc != 0:
+            raise RuntimeError(
+                f"rclone cat stream failed for {remote} @{offset}+{count}: "
+                f"{safe_error_text(err.decode('utf-8', 'replace'), 600)}"
+            )
+        if total != count:
+            raise RuntimeError(f"short rclone cat stream for {remote} @{offset}+{count}: got {total}")
+
     def read_range(self, remote: str, offset: int, count: int, *, timeout: float = 180.0) -> bytes:
         if count <= 0:
             return b""
+        if self._is_broken(remote):
+            return self._cat_range_bytes(remote, offset, count)
         headers = {"Range": f"bytes={offset}-{offset + count - 1}", "Connection": "keep-alive"}
         last_err: Optional[Exception] = None
         for attempt in range(3):
@@ -602,10 +671,20 @@ class HttpRangeReader:
                 self._reset_conn()
                 if attempt < 2:
                     time.sleep(0.4 * (attempt + 1))
-        raise RuntimeError(f"HTTP range read failed for {remote} @{offset}+{count}: {last_err}")
+        self._mark_broken(remote, last_err or RuntimeError("unknown"))
+        try:
+            return self._cat_range_bytes(remote, offset, count)
+        except Exception as fallback_err:
+            raise RuntimeError(
+                f"HTTP range read failed for {remote} @{offset}+{count}: {last_err}; "
+                f"fallback rclone cat failed: {fallback_err}"
+            )
 
     def iter_range(self, remote: str, offset: int, count: int, chunk_size: int = 1024 * 1024):
         if count <= 0:
+            return
+        if self._is_broken(remote):
+            yield from self._iter_cat_range(remote, offset, count, chunk_size)
             return
         headers = {"Range": f"bytes={offset}-{offset + count - 1}", "Connection": "keep-alive"}
         self._ensure_running()
@@ -615,12 +694,16 @@ class HttpRangeReader:
         if resp.status not in (200, 206):
             body = resp.read(300)
             self._reset_conn()
-            raise RuntimeError(
+            err = RuntimeError(
                 f"HTTP range stream failed ({resp.status}) for {remote}: "
                 f"{safe_error_text(body.decode('utf-8', 'replace'), 300)}"
             )
+            self._mark_broken(remote, err)
+            yield from self._iter_cat_range(remote, offset, count, chunk_size)
+            return
         remaining = count
         clean = True
+        yielded = False
         try:
             while remaining > 0:
                 chunk = resp.read(min(chunk_size, remaining))
@@ -628,10 +711,15 @@ class HttpRangeReader:
                     clean = False
                     raise RuntimeError(f"short HTTP range stream for {remote} @{offset}+{count}: {remaining} left")
                 remaining -= len(chunk)
+                yielded = True
                 yield chunk
-        except Exception:
+        except Exception as e:
             clean = False
-            raise
+            self._reset_conn()
+            if yielded:
+                raise
+            self._mark_broken(remote, e)
+            yield from self._iter_cat_range(remote, offset, count, chunk_size)
         finally:
             if not clean:
                 self._reset_conn()
