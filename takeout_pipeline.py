@@ -2506,16 +2506,17 @@ class Pipeline:
             # (e.g. edited photos). Detect actual content so Pillow/exiftool use
             # the right container instead of failing "Not a valid HEIC".
             real_ext = src_ext
-            if is_image and src_ext in (".heic", ".heif"):
+            if is_image:
                 sniffed = sniff_image_ext(orig)
-                if sniffed in (".jpg", ".jpeg", ".png", ".webp", ".gif"):
+                if sniffed in (".jpg", ".png", ".webp", ".gif", ".avif", ".heic") and sniffed != src_ext:
                     real_ext = sniffed
                     new_orig = tmp_dir / ("source" + real_ext)
                     os.replace(orig, new_orig)
                     orig = new_orig
-                    self.rlog.info(
-                        f"[sniff] {item.rel_path}: content is {real_ext[1:].upper()}, not {src_ext[1:].upper()}"
-                    )
+                    if not (src_ext in (".jpg", ".jpeg") and sniffed == ".jpg"):
+                        self.rlog.info(
+                            f"[sniff] {item.rel_path}: content is {real_ext[1:].upper()}, not {src_ext[1:].upper()}"
+                        )
 
             # Optional compression attempt
             if is_video:
