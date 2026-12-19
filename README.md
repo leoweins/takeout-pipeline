@@ -144,6 +144,7 @@ tools/bin/ffmpeg, tools/bin/ffprobe
 tools/bin/exiftool
 tools/bin/avifenc   (דורש LD_LIBRARY_PATH ל-tools/local/usr/lib/x86_64-linux-gnu)
 tools/bin/cjpeg     -> tools/local/mozjpeg/cjpeg
+tools/bin/cjpegli   -> tools/local/jpegli/cjpegli   (jpegli סטטי, נבנה מ-google/jpegli; לבדיקות/תמיכה עתידית)
 ```
 
 `tool_env()` שבתוך `takeout_pipeline.py` מוסיף את `tools/bin` ל-`PATH` ואת ספריית `avifenc` ל-`LD_LIBRARY_PATH`,
@@ -425,6 +426,19 @@ tmux new-session -d -s takeout-full \
 
 - **WebP q85** (הטבלה ההיסטורית; ברירת המחדל בפייפליין כעת q75, ראו השוואת q75 למעלה) הוא איזון טוב בין גודל/איכות/מהירות; **mozjpeg** מתאים כשרוצים פלט JPEG
   תואם; **AVIF** נותן הקטנה מקסימלית אך איטי משמעותית ולא תמיד תואם בתצוגות מקדימות.
+
+**jpegli vs mozjpeg vs WebP (בדיקה חדשה, 7 תמונות אמיתיות — פירוט מלא ב-[docs/BENCHMARKS.md](docs/BENCHMARKS.md)):**
+
+| Variant | ממוצע גודל (7 תמונות) | חיסכון ממוצע מול מקור | SSIM ממוצע | PSNR ממוצע | זמן קידוד ממוצע |
+|---|---:|---:|---:|---:|---:|
+| WebP q75 (נוכחי) | **0.84MB** | 54.6% | 0.9702 | 41.17 | 3.01s |
+| mozjpeg q85 | 1.43MB | 8.9% | 0.9929 | 46.97 | 1.79s |
+| jpegli q85 | 1.53MB | 4.8% | 0.9932 | 48.52 | **0.47s** |
+| jpegli q75 | 1.19MB | 21.5% | 0.9862 | 45.29 | 0.45s |
+
+- **WebP q75 עדיין הקטן ביותר בכל 7 הדוגמאות** (ממוצע 0.84MB), אבל איטי יותר בקידוד וה-SSIM/PSNR נמוכים יותר.
+- **jpegli** מהיר מאוד (ממוצע 0.47s, פי ~6 מ-WebP method=6) ואיכות גבוהה, תואם JPEG מלא; גודלו דומה ל-mozjpeg q85.
+- `cjpegli` מותקן תחת `tools/bin/cjpegli`; תמיכה אפשרית בעתיד כ-`--image-format jpegli` (כולל לולאת יעד 1.5MiB).
 
 **וידאו** (HEVC + AAC 128k, 20.5s 1080p30 17Mbps sample):
 
