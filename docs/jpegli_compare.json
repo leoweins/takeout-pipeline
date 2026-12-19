@@ -1,0 +1,366 @@
+[
+  {
+    "image": "20230302_195927.jpg",
+    "src_size": 2199299,
+    "width": 4624,
+    "height": 2084,
+    "variants": [
+      {
+        "variant": "WebP q75 (current)",
+        "encoder": "pillow",
+        "quality": 75,
+        "out_size": 184792,
+        "ratio_of_src": 0.08402313646302753,
+        "saving_pct": 91.59768635369726,
+        "encode_sec": 1.767,
+        "ssim": 0.975309,
+        "psnr": 43.845641
+      },
+      {
+        "variant": "mozjpeg q85",
+        "encoder": "mozjpeg",
+        "quality": 85,
+        "out_size": 570142,
+        "ratio_of_src": 0.2592380572173224,
+        "saving_pct": 74.07619427826776,
+        "encode_sec": 1.073,
+        "ssim": 0.987413,
+        "psnr": 47.581475
+      },
+      {
+        "variant": "jpegli q85",
+        "encoder": "jpegli",
+        "quality": 85,
+        "out_size": 539898,
+        "ratio_of_src": 0.24548640271286443,
+        "saving_pct": 75.45135972871356,
+        "encode_sec": 0.372,
+        "ssim": 0.985686,
+        "psnr": 47.054248
+      },
+      {
+        "variant": "jpegli q75",
+        "encoder": "jpegli",
+        "quality": 75,
+        "out_size": 400384,
+        "ratio_of_src": 0.18205073525700688,
+        "saving_pct": 81.79492647429932,
+        "encode_sec": 0.361,
+        "ssim": 0.982033,
+        "psnr": 45.769423
+      }
+    ]
+  },
+  {
+    "image": "20230805_133217.jpg",
+    "src_size": 1330867,
+    "width": 4624,
+    "height": 2604,
+    "variants": [
+      {
+        "variant": "WebP q75 (current)",
+        "encoder": "pillow",
+        "quality": 75,
+        "out_size": 582340,
+        "ratio_of_src": 0.437564384720637,
+        "saving_pct": 56.2435615279363,
+        "encode_sec": 2.81,
+        "ssim": 0.963309,
+        "psnr": 40.851213
+      },
+      {
+        "variant": "mozjpeg q85",
+        "encoder": "mozjpeg",
+        "quality": 85,
+        "out_size": 1410050,
+        "ratio_of_src": 1.059497305140183,
+        "saving_pct": -5.949730514018303,
+        "encode_sec": 1.69,
+        "ssim": 0.994511,
+        "psnr": 47.691668
+      },
+      {
+        "variant": "jpegli q85",
+        "encoder": "jpegli",
+        "quality": 85,
+        "out_size": 1441161,
+        "ratio_of_src": 1.082873795803788,
+        "saving_pct": -8.287379580378795,
+        "encode_sec": 0.507,
+        "ssim": 0.996429,
+        "psnr": 50.61714
+      },
+      {
+        "variant": "jpegli q75",
+        "encoder": "jpegli",
+        "quality": 75,
+        "out_size": 1118165,
+        "ratio_of_src": 0.8401778690132072,
+        "saving_pct": 15.982213098679276,
+        "encode_sec": 0.495,
+        "ssim": 0.984828,
+        "psnr": 44.530855
+      }
+    ]
+  },
+  {
+    "image": "IMG-20151021-WA0023.jpg",
+    "src_size": 142567,
+    "width": 900,
+    "height": 1600,
+    "variants": [
+      {
+        "variant": "WebP q75 (current)",
+        "encoder": "pillow",
+        "quality": 75,
+        "out_size": 43704,
+        "ratio_of_src": 0.3065506042772872,
+        "saving_pct": 69.34493957227129,
+        "encode_sec": 0.28,
+        "ssim": 0.96556,
+        "psnr": 42.44091
+      },
+      {
+        "variant": "mozjpeg q85",
+        "encoder": "mozjpeg",
+        "quality": 85,
+        "out_size": 134004,
+        "ratio_of_src": 0.9399370120715173,
+        "saving_pct": 6.006298792848275,
+        "encode_sec": 0.185,
+        "ssim": 0.995479,
+        "psnr": 51.050602
+      },
+      {
+        "variant": "jpegli q85",
+        "encoder": "jpegli",
+        "quality": 85,
+        "out_size": 131814,
+        "ratio_of_src": 0.9245758134771721,
+        "saving_pct": 7.542418652282789,
+        "encode_sec": 0.059,
+        "ssim": 0.996016,
+        "psnr": 52.124346
+      },
+      {
+        "variant": "jpegli q75",
+        "encoder": "jpegli",
+        "quality": 75,
+        "out_size": 106259,
+        "ratio_of_src": 0.7453267586468116,
+        "saving_pct": 25.467324135318837,
+        "encode_sec": 0.058,
+        "ssim": 0.988644,
+        "psnr": 47.406538
+      }
+    ]
+  },
+  {
+    "image": "IMG20220930174144.jpg",
+    "src_size": 598995,
+    "width": 4608,
+    "height": 2592,
+    "variants": [
+      {
+        "variant": "WebP q75 (current)",
+        "encoder": "pillow",
+        "quality": 75,
+        "out_size": 363442,
+        "ratio_of_src": 0.606752977904657,
+        "saving_pct": 39.3247022095343,
+        "encode_sec": 2.314,
+        "ssim": 0.965502,
+        "psnr": 42.804831
+      },
+      {
+        "variant": "mozjpeg q85",
+        "encoder": "mozjpeg",
+        "quality": 85,
+        "out_size": 728370,
+        "ratio_of_src": 1.2159867778529037,
+        "saving_pct": -21.598677785290366,
+        "encode_sec": 1.384,
+        "ssim": 0.997189,
+        "psnr": 51.989512
+      },
+      {
+        "variant": "jpegli q85",
+        "encoder": "jpegli",
+        "quality": 85,
+        "out_size": 779753,
+        "ratio_of_src": 1.3017687960667452,
+        "saving_pct": -30.17687960667452,
+        "encode_sec": 0.461,
+        "ssim": 0.99655,
+        "psnr": 51.277437
+      },
+      {
+        "variant": "jpegli q75",
+        "encoder": "jpegli",
+        "quality": 75,
+        "out_size": 705757,
+        "ratio_of_src": 1.1782352106444962,
+        "saving_pct": -17.823521064449622,
+        "encode_sec": 0.46,
+        "ssim": 0.995053,
+        "psnr": 50.774397
+      }
+    ]
+  },
+  {
+    "image": "IMG_20200524_094236.jpg",
+    "src_size": 4979591,
+    "width": 4608,
+    "height": 3456,
+    "variants": [
+      {
+        "variant": "WebP q75 (current)",
+        "encoder": "pillow",
+        "quality": 75,
+        "out_size": 3241188,
+        "ratio_of_src": 0.6508944208470133,
+        "saving_pct": 34.91055791529867,
+        "encode_sec": 7.939,
+        "ssim": 0.968278,
+        "psnr": 36.179526
+      },
+      {
+        "variant": "mozjpeg q85",
+        "encoder": "mozjpeg",
+        "quality": 85,
+        "out_size": 4520424,
+        "ratio_of_src": 0.9077902181122908,
+        "saving_pct": 9.220978188770923,
+        "encode_sec": 4.567,
+        "ssim": 0.986135,
+        "psnr": 36.136731
+      },
+      {
+        "variant": "jpegli q85",
+        "encoder": "jpegli",
+        "quality": 85,
+        "out_size": 4964773,
+        "ratio_of_src": 0.9970242535983377,
+        "saving_pct": 0.2975746401662316,
+        "encode_sec": 0.877,
+        "ssim": 0.987313,
+        "psnr": 41.924464
+      },
+      {
+        "variant": "jpegli q75",
+        "encoder": "jpegli",
+        "quality": 75,
+        "out_size": 3772790,
+        "ratio_of_src": 0.7576505781298103,
+        "saving_pct": 24.23494218701897,
+        "encode_sec": 0.803,
+        "ssim": 0.972487,
+        "psnr": 36.280681
+      }
+    ]
+  },
+  {
+    "image": "IMG_20220214_090153.jpg",
+    "src_size": 2481309,
+    "width": 2992,
+    "height": 4000,
+    "variants": [
+      {
+        "variant": "WebP q75 (current)",
+        "encoder": "pillow",
+        "quality": 75,
+        "out_size": 1188518,
+        "ratio_of_src": 0.4789883081873318,
+        "saving_pct": 52.10116918126681,
+        "encode_sec": 3.971,
+        "ssim": 0.972447,
+        "psnr": 38.501366
+      },
+      {
+        "variant": "mozjpeg q85",
+        "encoder": "mozjpeg",
+        "quality": 85,
+        "out_size": 2082578,
+        "ratio_of_src": 0.8393061887898686,
+        "saving_pct": 16.069381121013137,
+        "encode_sec": 2.39,
+        "ssim": 0.991371,
+        "psnr": 41.74613
+      },
+      {
+        "variant": "jpegli q85",
+        "encoder": "jpegli",
+        "quality": 85,
+        "out_size": 2230544,
+        "ratio_of_src": 0.8989384232274175,
+        "saving_pct": 10.106157677258254,
+        "encode_sec": 0.559,
+        "ssim": 0.992696,
+        "psnr": 44.446562
+      },
+      {
+        "variant": "jpegli q75",
+        "encoder": "jpegli",
+        "quality": 75,
+        "out_size": 1686420,
+        "ratio_of_src": 0.6796493302527012,
+        "saving_pct": 32.03506697472987,
+        "encode_sec": 0.527,
+        "ssim": 0.983464,
+        "psnr": 40.392493
+      }
+    ]
+  },
+  {
+    "image": "IMG_20220215_105704.jpg",
+    "src_size": 489407,
+    "width": 2992,
+    "height": 4000,
+    "variants": [
+      {
+        "variant": "WebP q75 (current)",
+        "encoder": "pillow",
+        "quality": 75,
+        "out_size": 301260,
+        "ratio_of_src": 0.6155612813057435,
+        "saving_pct": 38.44387186942565,
+        "encode_sec": 2.0,
+        "ssim": 0.981228,
+        "psnr": 43.547152
+      },
+      {
+        "variant": "mozjpeg q85",
+        "encoder": "mozjpeg",
+        "quality": 85,
+        "out_size": 566506,
+        "ratio_of_src": 1.1575355481225238,
+        "saving_pct": -15.753554812252379,
+        "encode_sec": 1.225,
+        "ssim": 0.998339,
+        "psnr": 52.570868
+      },
+      {
+        "variant": "jpegli q85",
+        "encoder": "jpegli",
+        "quality": 85,
+        "out_size": 592821,
+        "ratio_of_src": 1.211304701403944,
+        "saving_pct": -21.130470140394397,
+        "encode_sec": 0.444,
+        "ssim": 0.998041,
+        "psnr": 52.174583
+      },
+      {
+        "variant": "jpegli q75",
+        "encoder": "jpegli",
+        "quality": 75,
+        "out_size": 544064,
+        "ratio_of_src": 1.1116800536159066,
+        "saving_pct": -11.16800536159066,
+        "encode_sec": 0.446,
+        "ssim": 0.996987,
+        "psnr": 51.898426
+      }
+    ]
+  }
+]
