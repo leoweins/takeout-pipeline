@@ -17,6 +17,28 @@
         "psnr": 43.845641
       },
       {
+        "variant": "WebP q80",
+        "encoder": "pillow",
+        "quality": 80,
+        "out_size": 236722,
+        "ratio_of_src": 0.1076352055814148,
+        "saving_pct": 89.23647944185852,
+        "encode_sec": 3.447,
+        "ssim": 0.978036,
+        "psnr": 44.557296
+      },
+      {
+        "variant": "WebP q85",
+        "encoder": "pillow",
+        "quality": 85,
+        "out_size": 312908,
+        "ratio_of_src": 0.14227624347576204,
+        "saving_pct": 85.77237565242379,
+        "encode_sec": 2.138,
+        "ssim": 0.980629,
+        "psnr": 45.34004
+      },
+      {
         "variant": "mozjpeg q85",
         "encoder": "mozjpeg",
         "quality": 85,
@@ -67,6 +89,28 @@
         "encode_sec": 2.81,
         "ssim": 0.963309,
         "psnr": 40.851213
+      },
+      {
+        "variant": "WebP q80",
+        "encoder": "pillow",
+        "quality": 80,
+        "out_size": 749638,
+        "ratio_of_src": 0.5632704094398614,
+        "saving_pct": 43.67295905601386,
+        "encode_sec": 4.134,
+        "ssim": 0.970105,
+        "psnr": 42.035278
+      },
+      {
+        "variant": "WebP q85",
+        "encoder": "pillow",
+        "quality": 85,
+        "out_size": 983822,
+        "ratio_of_src": 0.7392338979026454,
+        "saving_pct": 26.076610209735463,
+        "encode_sec": 3.776,
+        "ssim": 0.976624,
+        "psnr": 43.376426
       },
       {
         "variant": "mozjpeg q85",
@@ -121,6 +165,28 @@
         "psnr": 42.44091
       },
       {
+        "variant": "WebP q80",
+        "encoder": "pillow",
+        "quality": 80,
+        "out_size": 58842,
+        "ratio_of_src": 0.41273225921847273,
+        "saving_pct": 58.72677407815272,
+        "encode_sec": 0.421,
+        "ssim": 0.971944,
+        "psnr": 43.445235
+      },
+      {
+        "variant": "WebP q85",
+        "encoder": "pillow",
+        "quality": 85,
+        "out_size": 81752,
+        "ratio_of_src": 0.5734286335547497,
+        "saving_pct": 42.65713664452503,
+        "encode_sec": 0.377,
+        "ssim": 0.979313,
+        "psnr": 44.889522
+      },
+      {
         "variant": "mozjpeg q85",
         "encoder": "mozjpeg",
         "quality": 85,
@@ -171,6 +237,28 @@
         "encode_sec": 2.314,
         "ssim": 0.965502,
         "psnr": 42.804831
+      },
+      {
+        "variant": "WebP q80",
+        "encoder": "pillow",
+        "quality": 80,
+        "out_size": 476462,
+        "ratio_of_src": 0.7954356881109191,
+        "saving_pct": 20.456431188908088,
+        "encode_sec": 2.959,
+        "ssim": 0.973142,
+        "psnr": 43.847078
+      },
+      {
+        "variant": "WebP q85",
+        "encoder": "pillow",
+        "quality": 85,
+        "out_size": 612408,
+        "ratio_of_src": 1.0223925074499787,
+        "saving_pct": -2.239250744997867,
+        "encode_sec": 3.145,
+        "ssim": 0.97792,
+        "psnr": 44.726826
       },
       {
         "variant": "mozjpeg q85",
@@ -225,6 +313,28 @@
         "psnr": 36.179526
       },
       {
+        "variant": "WebP q80",
+        "encoder": "pillow",
+        "quality": 80,
+        "out_size": 3849418,
+        "ratio_of_src": 0.7730389905516336,
+        "saving_pct": 22.69610094483664,
+        "encode_sec": 9.333,
+        "ssim": 0.976155,
+        "psnr": 37.921796
+      },
+      {
+        "variant": "WebP q85",
+        "encoder": "pillow",
+        "quality": 85,
+        "out_size": 4628192,
+        "ratio_of_src": 0.9294321561750755,
+        "saving_pct": 7.056784382492454,
+        "encode_sec": 10.044,
+        "ssim": 0.983275,
+        "psnr": 39.991504
+      },
+      {
         "variant": "mozjpeg q85",
         "encoder": "mozjpeg",
         "quality": 85,
@@ -277,6 +387,28 @@
         "psnr": 38.501366
       },
       {
+        "variant": "WebP q80",
+        "encoder": "pillow",
+        "quality": 80,
+        "out_size": 1452252,
+        "ratio_of_src": 0.5852765616857877,
+        "saving_pct": 41.472343831421234,
+        "encode_sec": 5.045,
+        "ssim": 0.977643,
+        "psnr": 40.008675
+      },
+      {
+        "variant": "WebP q85",
+        "encoder": "pillow",
+        "quality": 85,
+        "out_size": 1798882,
+        "ratio_of_src": 0.7249729880478408,
+        "saving_pct": 27.502701195215916,
+        "encode_sec": 5.483,
+        "ssim": 0.982692,
+        "psnr": 41.673026
+      },
+      {
         "variant": "mozjpeg q85",
         "encoder": "mozjpeg",
         "quality": 85,
@@ -327,6 +459,28 @@
         "encode_sec": 2.0,
         "ssim": 0.981228,
         "psnr": 43.547152
+      },
+      {
+        "variant": "WebP q80",
+        "encoder": "pillow",
+        "quality": 80,
+        "out_size": 372578,
+        "ratio_of_src": 0.7612845750060788,
+        "saving_pct": 23.871542499392117,
+        "encode_sec": 2.448,
+        "ssim": 0.984509,
+        "psnr": 44.381486
+      },
+      {
+        "variant": "WebP q85",
+        "encoder": "pillow",
+        "quality": 85,
+        "out_size": 471170,
+        "ratio_of_src": 0.9627365362571438,
+        "saving_pct": 3.726346374285616,
+        "encode_sec": 2.619,
+        "ssim": 0.987404,
+        "psnr": 45.300563
       },
       {
         "variant": "mozjpeg q85",
