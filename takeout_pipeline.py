@@ -2612,10 +2612,25 @@ class Pipeline:
 
             # Embed metadata from Takeout JSON into the chosen output file.
             orient_normal = bool(is_image and action == "compressed" and locals().get("transposed"))
-            embed_metadata(
-                final, meta, is_video=is_video, orientation_normal=orient_normal,
-                tags_from=tags_from_orig,
-            )
+            try:
+                embed_metadata(
+                    final, meta, is_video=is_video, orientation_normal=orient_normal,
+                    tags_from=tags_from_orig,
+                )
+            except Exception as e:
+                # Some old Takeout JPEGs have malformed EXIF; copying all source
+                # tags via exiftool fails. Fall back to embedding only the
+                # Takeout date/GPS so the media is still preserved.
+                if tags_from_orig is None:
+                    raise
+                self.rlog.warning(
+                    f"[warn] source tag copy failed for {item.rel_path}: {e}; "
+                    "retrying with Takeout metadata only"
+                )
+                embed_metadata(
+                    final, meta, is_video=is_video, orientation_normal=orient_normal,
+                    tags_from=None,
+                )
 
             # Update mtime from photoTakenTime.timestamp (or keep source mtime fallback).
             if meta.get("timestamp"):
