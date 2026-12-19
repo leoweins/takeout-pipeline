@@ -2039,7 +2039,8 @@ class StateStore:
                     attempts INTEGER NOT NULL DEFAULT 0,
                     run_id TEXT,
                     created_at TEXT,
-                    updated_at TEXT
+                    updated_at TEXT,
+                    output_profile TEXT
                 );
                 CREATE TABLE IF NOT EXISTS meta (
                     key TEXT PRIMARY KEY,
@@ -2049,6 +2050,9 @@ class StateStore:
                 CREATE INDEX IF NOT EXISTS idx_items_status ON items(status);
                 """
             )
+            cols = {row[1] for row in self.conn.execute("PRAGMA table_info(items)").fetchall()}
+            if "output_profile" not in cols:
+                self.conn.execute("ALTER TABLE items ADD COLUMN output_profile TEXT")
             self.conn.execute(
                 "INSERT OR IGNORE INTO meta(key, value) VALUES('schema_version', ?)",
                 (str(STATE_SCHEMA_VERSION),),
@@ -2076,22 +2080,26 @@ class StateStore:
     def mark_done(
         self, item: MediaItem, dst_path: str, json_src: Optional[str], action: str,
         out_size: int, run_id: str, prior_attempts: int = 0,
+        output_profile: Optional[str] = None,
     ) -> None:
         now = datetime.now(timezone.utc).isoformat()
         with self._lock:
             self.conn.execute(
                 """
                 INSERT INTO items(item_key, src_path, src_identity, src_size, dst_path, json_src,
-                                  action, out_size, status, error, attempts, run_id, created_at, updated_at)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                                  action, out_size, status, error, attempts, run_id, created_at, updated_at,
+                                  output_profile)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(item_key) DO UPDATE SET
                     dst_path=excluded.dst_path, json_src=excluded.json_src, action=excluded.action,
                     out_size=excluded.out_size, status='done', error=NULL,
-                    attempts=excluded.attempts, run_id=excluded.run_id, updated_at=excluded.updated_at
+                    attempts=excluded.attempts, run_id=excluded.run_id, updated_at=excluded.updated_at,
+                    output_profile=excluded.output_profile
                 """,
                 (
                     item.item_key, item.rel_path, item.source_identity, item.size, dst_path, json_src,
                     action, out_size, "done", None, prior_attempts + 1, run_id, now, now,
+                    output_profile,
                 ),
             )
             self.conn.commit()
@@ -2293,7 +2301,7 @@ class Config:
     docker_image: str = "takeout-vaapi-ffmpeg:latest"
     audio_bitrate: str = "128k"
     image_format: str = "webp"
-    image_quality: int = 85
+    image_quality: int = 75
     max_image_bytes: int = int(1.5 * 1024 * 1024)
     avif_crf: int = 30
     timezone_mode: str = "utc"
@@ -2503,6 +2511,12 @@ class Pipeline:
             shutil.copy2(local_path, tmp)
             os.replace(tmp, out)
             return str(out)
+
+    def _image_profile(self) -> str:
+        return (
+            f"image:{self.cfg.image_format}:q{self.cfg.image_quality}:"
+            f"crf{self.cfg.avif_crf}:max{self.cfg.max_image_bytes}"
+        )
 
     def delete_destination(self, dst_full: str) -> None:
         """Delete a pipeline-created destination file (used only when replacing a reprocessed output)."""
@@ -2802,6 +2816,7 @@ class Pipeline:
             self.state.mark_done(
                 item, dst_full, json_dst,
                 action, out_size, self.run_id, prior_attempts,
+                output_profile=self._image_profile() if is_image else None,
             )
             if old_dst_full and old_dst_full != dst_full:
                 try:
@@ -3037,13 +3052,23 @@ class Pipeline:
                 continue
             if prior and prior.get("status") == "done":
                 if (
-                    self.cfg.max_image_bytes > 0
-                    and item.is_image
+                    item.is_image
                     and PurePosixPath(item.rel_path).suffix.lower() in PIL_COMPRESSIBLE
-                    and int(prior.get("out_size") or 0) > self.cfg.max_image_bytes
+                    and (
+                        prior.get("output_profile") != self._image_profile()
+                        or (
+                            self.cfg.max_image_bytes > 0
+                            and int(prior.get("out_size") or 0) > self.cfg.max_image_bytes
+                        )
+                    )
                 ):
+                    reason = (
+                        f"profile {prior.get('output_profile') or 'old'} -> {self._image_profile()}"
+                        if prior.get("output_profile") != self._image_profile()
+                        else f"over {human_bytes(self.cfg.max_image_bytes)}"
+                    )
                     self.rlog.info(
-                        f"[reprocess {n}/{len(media)}] image over {human_bytes(self.cfg.max_image_bytes)}: "
+                        f"[reprocess {n}/{len(media)}] image ({reason}): "
                         f"{item.rel_path} ({human_bytes(prior.get('out_size'))})"
                     )
                     pending_raw.append((item, prior))
@@ -3409,7 +3434,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--docker-image", default="takeout-vaapi-ffmpeg:latest")
     p.add_argument("--audio-bitrate", default="128k")
     p.add_argument("--image-format", default="webp", choices=["webp", "jpg", "jpeg", "mozjpeg", "avif"])
-    p.add_argument("--image-quality", type=int, default=85)
+    p.add_argument("--image-quality", type=int, default=75)
     p.add_argument("--max-image-bytes", type=int, default=int(1.5 * 1024 * 1024),
                    help="Target maximum output size for images in bytes (default 1.5 MiB; 0 disables). "
                         "Images larger than this are re-encoded/resized until they fit.")

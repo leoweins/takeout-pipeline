@@ -37,7 +37,7 @@
   שמות עם תווים מיוחדים/עברית, ושמות כפולים-סיומת; JSON יכול להיות ב-ZIP אחר מזה של המדיה.
 - **הטמעת מטא-דאטה:** `photoTakenTime.timestamp` ו-GPS (`geoDataExif`/`geoData`) מוטמעים עם ExifTool,
   כולל ניקוי GPS ישן/סותר ואימות קריאה חוזרת; `mtime` נקבע ל-`photoTakenTime.timestamp`.
-- **דחיסת תמונות:** WebP (ברירת מחדל q85), JPEG, mozjpeg (cjpeg), AVIF; תיקון אוריינטציה; העתקת כל
+- **דחיסת תמונות:** WebP (ברירת מחדל q75), JPEG, mozjpeg (cjpeg), AVIF; תיקון אוריינטציה; העתקת כל
   התגיות המקוריות (EXIF/XMP/IPTC/ICC) באותה קריאת ExifTool; שמירת המקור אם התוצאה לא קטנה מ-95%.
 - **יעד גודל לתמונות (ברירת מחדל 1.5MiB):** תמונה שמקורה גדול מ-`--max-image-bytes` (ברירת מחדל
   1,572,864 בתים) נדחסת תוך הורדת איכות הדרגתית והקטנת רזולוציה רק במידת הצורך עד שהיא נכנסת ביעד,
@@ -196,10 +196,10 @@ cd ~/takeout-pipeline
 # 1) בדיקה יבשה — לא כותב state, לא מעלה, לא משנה דבר
 ./takeout_pipeline.py --src gdrive:Takeout --dst onedrive:Media_Archive --dry-run --limit 5
 
-# 2) הרצה אמיתית עם ברירות מחדל (WebP q85 + x265 CRF 23 CPU)
+# 2) הרצה אמיתית עם ברירות מחדל (WebP q75 + x265 CRF 23 CPU)
 ./takeout_pipeline.py --src gdrive:Takeout --dst onedrive:Media_Archive
 
-# 3) הרצה מומלצת לארכיון גדול (VAAPI דרך Docker + WebP q85)
+# 3) הרצה מומלצת לארכיון גדול (VAAPI דרך Docker + WebP q75)
 ./takeout_pipeline.py --src gdrive:Takeout --dst onedrive:Media_Archive \
   --video-backend docker-vaapi --vaapi-qp 30
 
@@ -235,7 +235,7 @@ tmux new-session -d -s takeout-full \
 | `--dry-run` | כבוי | הצגה בלבד; אינו יוצר state/לוגים/העלאות |
 | `--limit N` | ללא | עיבוד לכל היותר N פריטי מדיה (אחרי מיון) |
 | `--image-format {webp,jpg,jpeg,mozjpeg,avif}` | `webp` | פורמט פלט לתמונות |
-| `--image-quality 85` | `85` | איכות WebP/JPEG/mozjpeg |
+| `--image-quality 75` | `75` | איכות WebP/JPEG/mozjpeg |
 | `--max-image-bytes 1572864` | `1572864` | יעד גודל מקסימלי לתמונות (1.5MiB); תמונות גדולות יותר נדחסות/מוקטנות עד ליעד. `0` מבטל |
 | `--avif-crf 30` | `30` | CRF ל-AVIF (0–63) |
 | `--video-backend {cpu,docker-vaapi}` | `cpu` | CPU x265/x264 או VAAPI ב-Docker |
@@ -309,7 +309,7 @@ tmux new-session -d -s takeout-full \
 ### 4. דחיסה
 
 **תמונות** (`compress_image`):
-- WebP: Pillow, `quality` (ברירת מחדל 85), `method=6`; תומך בשקיפות (RGBA).
+- WebP: Pillow, `quality` (ברירת מחדל 75), `method=6`; תומך בשקיפות (RGBA).
 - JPEG: Pillow, `optimize=True, progressive=True`.
 - mozjpeg: המרה ל-PPM ואז `cjpeg -quality Q -optimize -progressive`.
 - AVIF: `avifenc -c aom --min CRF --max CRF --speed 6 --jobs all -y 420`.
@@ -317,11 +317,13 @@ tmux new-session -d -s takeout-full \
 - תמונות אנימטיביות (GIF/WebP מונפש) או פורמטים לא נתמכים (למשל HEIC אמיתי) → נשמר המקור עם מטא-דאטה;
   נרשם `compress-fallback` ב-`errors.log` (סוג benign, לא כשל פריט).
 - **יעד גודל (ברירת מחדל 1.5MiB):** אם קוד המקור גדול מ-`--max-image-bytes`, `compress_image` מנסה
-  קודם איכויות יורדות (q85→75→65→... עם רצפה) ואם צריך מקטין את הרזולוציה בהדרגה (LANCZOS, שמירה על
+  קודם איכויות יורדות (q75→65→55→... עם רצפה) ואם צריך מקטין את הרזולוציה בהדרגה (LANCZOS, שמירה על
   יחס גובה-רוחב, עד צלע מינימלית ~480px) עד שהפלט `<= min(max_image_bytes, 95%×מקור)`. אם המקור קטן
-  או שווה ליעד — נשמרת התנהגות q85 הרגילה (פלט מתקבל רק אם `<=95%` מהמקור, אחרת נשמר המקור).
+  או שווה ליעד — נשמרת התנהגות q75 הרגילה (פלט מתקבל רק אם `<=95%` מהמקור, אחרת נשמר המקור).
   תמונות שכבר `done` עם `out_size` מעל היעד (קבצים בעלי סיומת נתמכת) נכנסות אוטומטית לתור עיבוד מחדש;
   אם הפלט החדש בנתיב אחר (למשל `.jpg`→`.webp`) הקובץ הישן נמחק מ-OneDrive רק לאחר שההעלאה החדשה הצליחה.
+  כל פריט תמונה שומר ב-state `output_profile` (`format`, `quality`, `avif_crf`, `max_image_bytes`); אם הפרופיל משתנה,
+  תמונות שכבר `done` (מסוגים נתמכים) מעובדות מחדש אוטומטית בריצה הבאה כדי להתאים לפרופיל החדש.
 - **כלל 95%:** אם הפלט `> 95%` מהמקור — נזרק, המקור נשמר ומוטמעת בו מטא-דאטה (`kept_original_oversize`).
 
 **וידאו** (`compress_video`):
@@ -421,7 +423,7 @@ tmux new-session -d -s takeout-full \
 | IMG_20220214_090153.jpg (2.5MB) | 1,828,162 B (26.3%), SSIM 0.9827, 4.5s | 2,082,942 B (16.1%), SSIM 0.9914, 2.3s | 958,225 B (61.4%), SSIM 0.9738 |
 | IMG_20220215_105704.jpg (0.5MB) | 500,450 B (גדול מהמקור → נשמר מקור) | 566,870 B (גדול → נשמר מקור) | 263,001 B (46.3%) |
 
-- **WebP q85** הוא ברירת המחדל הטובה לאיזון גודל/איכות/מהירות; **mozjpeg** מתאים כשרוצים פלט JPEG
+- **WebP q85** (הטבלה ההיסטורית; ברירת המחדל בפייפליין כעת q75, ראו השוואת q75 למעלה) הוא איזון טוב בין גודל/איכות/מהירות; **mozjpeg** מתאים כשרוצים פלט JPEG
   תואם; **AVIF** נותן הקטנה מקסימלית אך איטי משמעותית ולא תמיד תואם בתצוגות מקדימות.
 
 **וידאו** (HEVC + AAC 128k, 20.5s 1080p30 17Mbps sample):
@@ -435,7 +437,7 @@ tmux new-session -d -s takeout-full \
 
 - VAAPI QP 30 מהיר פי ~25–30 מ-x265 CPU, עם גודל קטן מ-CRF 23 ואיכות דומה.
 - קובץ 2.7GB אמיתי דחס ל-516.9MB (~19%) תוך ~13 דקות (כולל קידוד VAAPI והורדה/העלאה).
-- **המלצה לארכיון גדול:** `--video-backend docker-vaapi --vaapi-qp 30 --image-format webp --image-quality 85`.
+- **המלצה לארכיון גדול:** `--video-backend docker-vaapi --vaapi-qp 30 --image-format webp --image-quality 75`.
 
 ### מדדי הארכיון האמיתי (נכון להרצה שנבדקה)
 
@@ -549,7 +551,7 @@ takeout-pipeline/
 | `insufficient free disk space` | דיסק מקומי מלא (נדרש ~`2×size+100MB` לכל פריט + מקום ל-ZIP cache) | פנו מקום; הורידו `--zip-cache-min-items`/השתמשו ב-`--no-zip-cache`; הפייפליין משתמש ב-`DiskSpaceGuard` וממתין/נכשל בטוח |
 | פריטי HEIC נשמרים כמקור | Pillow ללא פלאגין HEIC | נשמר המקור עם מטא-דאטה (אם exiftool תומך); אפשר `--image-format avif`? לא — HEIC decode עדיין דורש פלאגין; אין אובדן |
 | תמונות איטיות (~2s לתמונה 12MP) | WebP method=6 ב-CPU | `--process-workers` גדול יותר; אופציה עתידית method=4 (~30–40% מהיר, קובץ גדול בכמה אחוזים) |
-| AVIF איטי מאוד | libaom CPU | השתמשו ב-WebP q85 או mozjpeg; AVIF רק לחיסכון מקסימלי |
+| AVIF איטי מאוד | libaom CPU | השתמשו ב-WebP q75 או mozjpeg; AVIF רק לחיסכון מקסימלי |
 | `rclone about onedrive` איטי/נכשל | רשת/הרשאות | `monitor_status.py --no-onedrive`; בדקו `rclone lsd onedrive:` |
 | הרצה כפולה/state נעול | שני תהליכים על אותו `state.sqlite`/`tmp` | הרצה אחת בלבד; השתמשו ב-`--state`/`--work-dir` נפרדים |
 | רוצים לשנות פרופיל | פריטים `done` מדולגים | השתמשו ב-state נפרד או הסירו רשומות מה-state (בזהירות) |
