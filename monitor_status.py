@@ -87,8 +87,14 @@ def proc_alive(pattern: str) -> bool:
 
 
 def tmux_alive(session: str = "takeout-full") -> bool:
-    p = subprocess.run(["tmux", "has-session", "-t", session], capture_output=True)
-    return p.returncode == 0
+    # Pipeline runs in its own tmux server socket (-L takeout) so restarts of the
+    # default tmux server / claude session do not kill it.
+    for args in (["tmux", "-L", "takeout", "has-session", "-t", session],
+                 ["tmux", "has-session", "-t", session]):
+        p = subprocess.run(args, capture_output=True)
+        if p.returncode == 0:
+            return True
+    return False
 
 
 def onedrive_free() -> tuple[str, int | None]:
@@ -483,7 +489,7 @@ def restart_pipeline_from_cron() -> tuple[bool, str]:
     env["PATH"] = f"{Path.home() / '.local' / 'bin'}:/usr/local/bin:/usr/bin:/bin:{env.get('PATH', '')}"
     try:
         p = subprocess.run(
-            ["tmux", "new-session", "-d", "-s", "takeout-full", cmd],
+            ["tmux", "-L", "takeout", "new-session", "-d", "-s", "takeout-full", cmd],
             cwd=str(SCRIPT_DIR), capture_output=True, text=True, timeout=30, env=env,
         )
         if p.returncode != 0:
