@@ -513,6 +513,11 @@ class HttpRangeReader:
             self.rclone, "serve", "http", self.serve_root,
             "--addr", f"127.0.0.1:{self.port}",
             "--read-only", "--log-level", "ERROR",
+            # Small read chunks: small JSON/header range reads should not make
+            # rclone download 128MB chunks from Google Drive (that exhausts the
+            # account daily download quota very quickly).
+            "--vfs-read-chunk-size", "1M",
+            "--vfs-read-chunk-size-limit", "4M",
         ]
         self._proc = subprocess.Popen(
             cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=tool_env(),

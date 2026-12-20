@@ -258,7 +258,7 @@ def build_report(*, include_onedrive: bool = True) -> tuple[str, dict]:
     lg = read_log_info()
     st = read_state(lg.get("run_start_utc"))
     err = read_errors(1, lg.get("run_start_utc"))
-    alive = proc_alive(r"python3 -u takeout_pipeline.py")
+    alive = proc_alive(r"^python3 -u takeout_pipeline\.py")
     tmux_on = tmux_alive("takeout-full")
     rcd = proc_alive(r"rclone rcd --rc-addr 127\.0\.0\.1")
     serve = proc_alive(r"rclone serve http ")
@@ -451,12 +451,133 @@ def spawn_llm_alert(prompt_text: str, args) -> tuple[bool, str]:
         return False, f"spawn failed: {type(e).__name__}: {e}"
 
 
+def quota_probe(remote_path: str) -> bool:
+    """Return True if a tiny range read from Google Drive succeeds (quota reset)."""
+    candidates = [str(Path.home() / ".local" / "bin" / "rclone"), shutil.which("rclone") or ""]
+    rclone = next((c for c in candidates if c and Path(c).exists()), "")
+    if not rclone:
+        return False
+    try:
+        p = subprocess.run(
+            [rclone, "cat", remote_path, "--offset", "0", "--count", "16"],
+            capture_output=True, timeout=45,
+        )
+        return p.returncode == 0 and len(p.stdout) >= 4 and p.stdout[:2] == b"PK"
+    except Exception:
+        return False
+
+
+def restart_pipeline_from_cron() -> tuple[bool, str]:
+    if proc_alive(r"^python3 -u takeout_pipeline\.py"):
+        return True, "already running"
+    ts = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    log_rel = f"work/logs/run_full_{ts}.log"
+    cmd = (
+        f"cd '{SCRIPT_DIR}' && python3 -u takeout_pipeline.py "
+        "--src gdrive:Takeout --dst onedrive:Media_Archive "
+        "--video-backend docker-vaapi --vaapi-qp 30 "
+        f"2>&1 | tee {log_rel}"
+    )
+    env = os.environ.copy()
+    env["HOME"] = str(Path.home())
+    env["PATH"] = f"{Path.home() / '.local' / 'bin'}:/usr/local/bin:/usr/bin:/bin:{env.get('PATH', '')}"
+    try:
+        p = subprocess.run(
+            ["tmux", "new-session", "-d", "-s", "takeout-full", cmd],
+            cwd=str(SCRIPT_DIR), capture_output=True, text=True, timeout=30, env=env,
+        )
+        if p.returncode != 0:
+            return False, f"tmux failed: {((p.stderr or '') + (p.stdout or ''))[:300]}"
+        (WORK / "last_run_log.txt").write_text(log_rel + "\n", encoding="utf-8")
+        return True, log_rel
+    except Exception as e:
+        return False, f"restart failed: {type(e).__name__}: {e}"
+
+
+def handle_quota_pause(args, now: dt.datetime) -> bool:
+    """If work/quota_pause.json exists: stay silent while paused, or test & resume.
+
+    Returns True when cron should stop this cycle (paused/resumed), False to run normally.
+    """
+    pause_path = WORK / "quota_pause.json"
+    if not pause_path.exists():
+        return False
+    try:
+        pdata = json.loads(pause_path.read_text(encoding="utf-8"))
+    except Exception:
+        pause_path.unlink(missing_ok=True)
+        return False
+    if proc_alive(r"^python3 -u takeout_pipeline\.py"):
+        # Pipeline is already running (manual restart); clear stale pause marker.
+        pause_path.unlink(missing_ok=True)
+        return False
+    resume_at = parse_iso_utc(pdata.get("resume_at"))
+    now_il = now.astimezone(ISRAEL)
+    if resume_at is not None and now < resume_at:
+        # Keep errors offset current so old quota failures don't retrigger an alert later.
+        state_path = Path(args.state_file)
+        state = load_wd_state(state_path)
+        if ERRORS.exists():
+            state["errors_offset"] = ERRORS.stat().st_size
+        # Still send the hourly status (10-22) while paused, marked as paused.
+        slot = now_il.strftime("%Y-%m-%d-%H")
+        if (
+            not args.no_hourly
+            and not args.no_notify
+            and 10 <= now_il.hour <= 22
+            and state.get("last_hourly_slot") != slot
+        ):
+            report, _data = build_report(include_onedrive=False)
+            note = (
+                f"⏸️ Takeout Pipeline מושהה זמנית ({pdata.get('reason', 'quota')}) — "
+                f"הפעלה מחדש אוטומטית מתוכננת ל-{resume_at.astimezone(ISRAEL).strftime('%d/%m %H:%M')} IL.\n\n"
+            )
+            ok, msg = send_ntfy(note + report)
+            state["last_hourly_slot"] = slot
+            print(f"[{now_il.strftime('%d/%m %H:%M')}] paused hourly status {msg}")
+        save_wd_state(state_path, state)
+        print(f"[{now_il.strftime('%d/%m %H:%M')}] paused ({pdata.get('reason', 'quota')}) "
+              f"until {resume_at.astimezone(ISRAEL).strftime('%d/%m %H:%M')}")
+        return True
+    probe = pdata.get("probe_remote") or "gdrive:Takeout/takeout-20261217T183413Z-1-081.zip"
+    if quota_probe(probe):
+        ok, msg = restart_pipeline_from_cron()
+        if ok:
+            pause_path.unlink(missing_ok=True)
+            if not args.no_notify:
+                send_ntfy(
+                    f"✅ מכסת Google Drive התאפסה — Takeout pipeline הופעל מחדש אוטומטית "
+                    f"({now_il.strftime('%d/%m %H:%M')} IL). לוג: {msg}"
+                )
+            print(f"[{now_il.strftime('%d/%m %H:%M')}] QUOTA RESET -> restarted pipeline ({msg})")
+            return True
+        print(f"[{now_il.strftime('%d/%m %H:%M')}] quota reset but restart failed: {msg}")
+        return True
+    # Still blocked: push retry by 30 minutes (and notify at most every 3 hours).
+    new_resume = now + dt.timedelta(minutes=30)
+    pdata["resume_at"] = new_resume.isoformat()
+    pdata["attempts"] = int(pdata.get("attempts", 0)) + 1
+    if cooldown_ok(pdata.get("last_notify"), now, 180):
+        if not args.no_notify:
+            send_ntfy(
+                f"⏳ מכסת Google Drive עדיין מוגבלת ל-Takeout pipeline; ננסה שוב ב-"
+                f"{new_resume.astimezone(ISRAEL).strftime('%d/%m %H:%M')} IL."
+            )
+        pdata["last_notify"] = now.isoformat()
+    pause_path.write_text(json.dumps(pdata, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"[{now_il.strftime('%d/%m %H:%M')}] quota still blocked; retry at "
+          f"{new_resume.astimezone(ISRAEL).strftime('%d/%m %H:%M')}")
+    return True
+
+
 def run_cron(args) -> int:
     state_path = Path(args.state_file)
     state = load_wd_state(state_path)
     now = dt.datetime.now(dt.timezone.utc)
+    if handle_quota_pause(args, now):
+        return 0
     now_il = now.astimezone(ISRAEL)
-    alive = proc_alive(r"python3 -u takeout_pipeline.py")
+    alive = proc_alive(r"^python3 -u takeout_pipeline\.py")
     lg = read_log_info()
     st = read_state(lg.get("run_start_utc"))
     alerts: list[tuple[str, str, bool]] = []  # (title, body, triggers_llm)

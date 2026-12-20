@@ -505,6 +505,16 @@ python3 monitor_status.py --no-onedrive   # דילוג על rclone about (מהי
 - מקום פנוי בדיסק, גודל `zipcache`/`tmp`, מקום פנוי ב-OneDrive (`rclone about`) ונפח שהועלה.
 - התראות ופעולות מומלצות (תהליך מת, דיסק נמוך, שגיאות חמורות, JSON unexpectedly ב-state).
 
+### השהיה אוטומטית במכסת Google Drive
+
+כשה-API של Google Drive מחזיר `403 downloadQuotaExceeded` (מכסת הורדה יומית/לפי קובץ), `monitor_status.py --cron`
+תומך בקובץ השהיה `work/quota_pause.json`:
+- בזמן השהיה (`now < resume_at`) אין התראות "תהליך מת" ואין קריאות LLM; עדיין נשלח דוח שעתי 10–22 עם ציון "מושהה".
+- לאחר `resume_at` הסקריפט בודק קריאת range קטנה (`quota_probe`); אם המכסה חזרה — מפעיל מחדש את tmux `takeout-full`,
+  מעדכן את `work/last_run_log.txt` ושולח ntfy; אם עדיין מוגבל — דוחה את הבדיקה ב-30 דקות (עם התראה מרוסנת).
+- `HttpRangeReader` מריץ את `rclone serve http` עם `--vfs-read-chunk-size 1M --vfs-read-chunk-size-limit 4M`
+  כדי לא להוריד chunks של 128MB עבור קריאות JSON קטנות (שמכלות את מכסת Download של Drive).
+
 ### הגדרת ntfy
 
 הסקריפט קורא קונפיגורציה (ללא הדפסה) מ-`~/.config/takeout-pipeline/ntfy.env` או `work/ntfy.env`
