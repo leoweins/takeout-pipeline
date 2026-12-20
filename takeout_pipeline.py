@@ -1771,6 +1771,17 @@ def verify_embedded_metadata(path: Path, meta: dict, *, is_video: bool) -> tuple
     return True, "ok"
 
 
+def strip_all_metadata(path: Path) -> None:
+    """Remove all embedded metadata from a media file (used to recover corrupted EXIF)."""
+    cmd = [find_tool("exiftool") or "exiftool", "-overwrite_original", "-m", "-all=", str(path)]
+    p = run_cmd(cmd, timeout=120)
+    if p.returncode != 0:
+        raise RuntimeError(
+            f"exiftool strip failed for {path.name}: "
+            f"{safe_error_text((p.stderr or '') + (p.stdout or ''), 800)}"
+        )
+
+
 def embed_metadata(
     path: Path,
     meta: dict,
@@ -2869,16 +2880,40 @@ class Pipeline:
                 # Some old Takeout JPEGs have malformed EXIF; copying all source
                 # tags via exiftool fails. Fall back to embedding only the
                 # Takeout date/GPS so the media is still preserved.
-                if tags_from_orig is None:
-                    raise
-                self.rlog.warning(
-                    f"[warn] source tag copy failed for {item.rel_path}: {e}; "
-                    "retrying with Takeout metadata only"
-                )
-                embed_metadata(
-                    final, meta, is_video=is_video, orientation_normal=orient_normal,
-                    tags_from=None,
-                )
+                if tags_from_orig is not None:
+                    self.rlog.warning(
+                        f"[warn] source tag copy failed for {item.rel_path}: {e}; "
+                        "retrying with Takeout metadata only"
+                    )
+                    try:
+                        embed_metadata(
+                            final, meta, is_video=is_video, orientation_normal=orient_normal,
+                            tags_from=None,
+                        )
+                    except Exception as e2:
+                        if not is_image:
+                            raise
+                        self.rlog.warning(
+                            f"[warn] metadata embed still failed for {item.rel_path}: {e2}; "
+                            "stripping corrupted metadata from output and retrying"
+                        )
+                        strip_all_metadata(final)
+                        embed_metadata(
+                            final, meta, is_video=is_video, orientation_normal=orient_normal,
+                            tags_from=None,
+                        )
+                else:
+                    if not is_image:
+                        raise
+                    self.rlog.warning(
+                        f"[warn] metadata embed failed for {item.rel_path}: {e}; "
+                        "stripping corrupted metadata from output and retrying"
+                    )
+                    strip_all_metadata(final)
+                    embed_metadata(
+                        final, meta, is_video=is_video, orientation_normal=orient_normal,
+                        tags_from=None,
+                    )
 
             # Update mtime from photoTakenTime.timestamp (or keep source mtime fallback).
             if meta.get("timestamp"):
