@@ -972,6 +972,23 @@ class ZipCacheManager:
             self._items[ident] = (path, fut, need)
             return fut
 
+    def _release_reservation(self, ident: str) -> None:
+        """Release the download-time disk reservation once bytes are on disk (or failed).
+
+        The actual downloaded file already reduces disk free space; keeping the full
+        reservation would double-count the ZIP size and starve item workers.
+        """
+        with self._lock:
+            entry = self._items.get(ident)
+            if entry is None:
+                return
+            path, fut, need = entry
+            if not need:
+                return
+            self._items[ident] = (path, fut, 0)
+        if self.disk_guard is not None:
+            self.disk_guard.release(need)
+
     def _download(self, archive: RemoteZip, path: Path) -> Path:
         tmp = path.with_suffix(path.suffix + ".part")
         try:
@@ -993,6 +1010,7 @@ class ZipCacheManager:
                 got = tmp.stat().st_size if tmp.exists() else -1
                 raise RuntimeError(f"ZIP download size mismatch: expected {archive.size}, got {got}")
             os.replace(tmp, path)
+            self._release_reservation(archive.identity)
             archive.materialize(path)
             self.logger.info(
                 f"[zip-cache] ready {PurePosixPath(archive.remote).name} in {time.time()-t0:.1f}s"
@@ -1004,6 +1022,7 @@ class ZipCacheManager:
                     tmp.unlink()
             except OSError:
                 pass
+            self._release_reservation(archive.identity)
             raise
 
     def release(self, archive: RemoteZip) -> None:
@@ -3344,7 +3363,15 @@ class Pipeline:
                         continue
                     gs = group_states.get(next_gi)
                     if gs is None:
-                        if active_zip_slots >= 2:
+                        max_zip_slots = 2
+                        # Under tight local disk, avoid prefetching a second 2GB ZIP
+                        # while the current one is cached; keep room for item temp files.
+                        try:
+                            if shutil.disk_usage(self.cfg.work_dir).free < 12 * 1024**3:
+                                max_zip_slots = 1
+                        except OSError:
+                            pass
+                        if active_zip_slots >= max_zip_slots:
                             break
                         zfut = self._zip_manager.start(arch, count)
                         if zfut is None:
