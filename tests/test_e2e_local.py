@@ -93,9 +93,13 @@ class LocalEndToEndTests(unittest.TestCase):
         if real_sample.exists():
             shutil.copyfile(real_sample, keep_path)
         else:
-            # Fallback fixture: tiny image with low-quality JPEG payload
-            small = Image.new("RGB", (64, 64), (123, 45, 67))
-            small.save(keep_path, "JPEG", quality=70)
+            # Fallback fixture: small noisy JPEG that WebP q85 cannot shrink below 95%.
+            import random
+            random.seed(3)
+            small = Image.new("RGB", (64, 64))
+            small.putdata([(random.randrange(256), random.randrange(256), random.randrange(256))
+                           for _ in range(64 * 64)])
+            small.save(keep_path, "JPEG", quality=30)
         ts2 = 1644915424
         (cls.src / "small_keep.jpg.json").write_text(
             json.dumps(make_meta("small_keep.jpg", ts2, 32.0467987, 34.808567)), encoding="utf-8"

@@ -2871,6 +2871,34 @@ class Pipeline:
 
             # Embed metadata from Takeout JSON into the chosen output file.
             orient_normal = bool(is_image and action == "compressed" and locals().get("transposed"))
+
+            def _handle_embed_failure(exc: Exception) -> None:
+                nonlocal had_error
+                if is_image:
+                    self.rlog.warning(
+                        f"[warn] metadata embed failed for {item.rel_path}: {exc}; "
+                        "stripping corrupted metadata from output and retrying"
+                    )
+                    try:
+                        strip_all_metadata(final)
+                        embed_metadata(
+                            final, meta, is_video=False, orientation_normal=orient_normal,
+                            tags_from=None,
+                        )
+                        return
+                    except Exception as e3:
+                        exc = e3
+                if action.startswith("kept_original"):
+                    # File may not be valid media at all (e.g. Takeout placeholder/text);
+                    # preserve the original bytes unchanged instead of failing forever.
+                    self.rlog.warning(
+                        f"[warn] metadata embed failed for original file {item.rel_path}: "
+                        f"{safe_error_text(str(exc), 400)}; uploading original without metadata"
+                    )
+                    had_error = True
+                    return
+                raise exc
+
             try:
                 embed_metadata(
                     final, meta, is_video=is_video, orientation_normal=orient_normal,
@@ -2891,29 +2919,9 @@ class Pipeline:
                             tags_from=None,
                         )
                     except Exception as e2:
-                        if not is_image:
-                            raise
-                        self.rlog.warning(
-                            f"[warn] metadata embed still failed for {item.rel_path}: {e2}; "
-                            "stripping corrupted metadata from output and retrying"
-                        )
-                        strip_all_metadata(final)
-                        embed_metadata(
-                            final, meta, is_video=is_video, orientation_normal=orient_normal,
-                            tags_from=None,
-                        )
+                        _handle_embed_failure(e2)
                 else:
-                    if not is_image:
-                        raise
-                    self.rlog.warning(
-                        f"[warn] metadata embed failed for {item.rel_path}: {e}; "
-                        "stripping corrupted metadata from output and retrying"
-                    )
-                    strip_all_metadata(final)
-                    embed_metadata(
-                        final, meta, is_video=is_video, orientation_normal=orient_normal,
-                        tags_from=None,
-                    )
+                    _handle_embed_failure(e)
 
             # Update mtime from photoTakenTime.timestamp (or keep source mtime fallback).
             if meta.get("timestamp"):
