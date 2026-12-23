@@ -280,7 +280,7 @@ def build_report(*, include_onedrive: bool = True) -> tuple[str, dict]:
     lines = []
     lines.append(f"📊 Takeout Pipeline — {ts} (IL)")
     icon = "🟢" if alive else "🔴"
-    lines.append(f"{icon} תהליך: {'רץ' if alive else 'לא רץ'} | tmux: {'✓' if tmux_on else '✗'} | rclone rcd={'✓' if rcd else '✗'} serve={'✓' if serve else '✗'}")
+    lines.append(f"{icon} תהליך: {'רץ' if alive else 'לא רץ'} ({'מנותק' if alive and not tmux_on else ('tmux ✓' if tmux_on else '✗')}) | rclone rcd={'✓' if rcd else '✗'} serve={'✓' if serve else '✗'}")
     if lg["last_item"] and lg["pending_total"]:
         lines.append(f"📦 בריצה: {lg['last_item']}/{lg['pending_total']} נרשמו | הושלמו סה״כ: {st['done']:,} | כפולים שדולגו: {st['duplicate_skipped']:,} | נכשלו: {st['failed']:,}")
     else:
@@ -308,7 +308,7 @@ def build_report(*, include_onedrive: bool = True) -> tuple[str, dict]:
 
     alerts = []
     if not alive and not lg["finished"] and (remaining_in_run is None or remaining_in_run > 0):
-        alerts.append("⚠️ התהליך אינו רץ אך נותרו פריטים — נדרשת הפעלה מחדש של tmux takeout-full")
+        alerts.append("⚠️ התהליך אינו רץ אך נותרו פריטים — ה-watchdog יפעיל מחדש אוטומטית")
     if free_disk < 5 * 1024**3:
         alerts.append(f"⚠️ מקום דיסק נמוך: {human(free_disk)} פנוי")
     if err["serious"] > 0:
