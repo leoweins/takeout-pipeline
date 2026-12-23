@@ -219,7 +219,7 @@ cd ~/takeout-pipeline
 הרצה ארוכה מומלץ להפעיל ב-`tmux`/`screen`:
 
 ```bash
-tmux -L takeout new-session -d -s takeout-full \
+setsid/Popen מנותק (start_new_session, PPID 1) \
   "cd ~/takeout-pipeline && python3 -u takeout_pipeline.py \
    --src gdrive:Takeout --dst onedrive:Media_Archive \
    --video-backend docker-vaapi --vaapi-qp 30 2>&1 | tee work/logs/run_full_\$(date -u +%Y%m%dT%H%M%SZ).log"

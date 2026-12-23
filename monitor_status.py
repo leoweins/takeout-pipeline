@@ -478,23 +478,25 @@ def restart_pipeline_from_cron() -> tuple[bool, str]:
         return True, "already running"
     ts = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     log_rel = f"work/logs/run_full_{ts}.log"
-    cmd = (
-        f"cd '{SCRIPT_DIR}' && python3 -u takeout_pipeline.py "
-        "--src gdrive:Takeout --dst onedrive:Media_Archive "
-        "--video-backend docker-vaapi --vaapi-qp 30 "
-        f"2>&1 | tee {log_rel}"
-    )
+    log_path = SCRIPT_DIR / log_rel
+    log_path.parent.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     env["HOME"] = str(Path.home())
     env["PATH"] = f"{Path.home() / '.local' / 'bin'}:/usr/local/bin:/usr/bin:/bin:{env.get('PATH', '')}"
+    python = "/usr/bin/python3" if Path("/usr/bin/python3").exists() else sys.executable
     try:
-        p = subprocess.run(
-            ["tmux", "-L", "takeout", "new-session", "-d", "-s", "takeout-full", cmd],
-            cwd=str(SCRIPT_DIR), capture_output=True, text=True, timeout=30, env=env,
-        )
-        if p.returncode != 0:
-            return False, f"tmux failed: {((p.stderr or '') + (p.stdout or ''))[:300]}"
+        with log_path.open("ab") as logf:
+            p = subprocess.Popen(
+                [
+                    python, "-u", "takeout_pipeline.py",
+                    "--src", "gdrive:Takeout", "--dst", "onedrive:Media_Archive",
+                    "--video-backend", "docker-vaapi", "--vaapi-qp", "30",
+                ],
+                cwd=str(SCRIPT_DIR), stdin=subprocess.DEVNULL, stdout=logf,
+                stderr=subprocess.STDOUT, start_new_session=True, env=env,
+            )
         (WORK / "last_run_log.txt").write_text(log_rel + "\n", encoding="utf-8")
+        (WORK / "run.pid").write_text(str(p.pid) + "\n", encoding="utf-8")
         return True, log_rel
     except Exception as e:
         return False, f"restart failed: {type(e).__name__}: {e}"
