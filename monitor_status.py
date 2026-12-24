@@ -601,7 +601,12 @@ def run_cron(args) -> int:
                 fh.seek(offset)
                 new_raw = fh.read().decode("utf-8", errors="replace")
             state["errors_offset"] = size
-            serious = [l for l in new_raw.splitlines() if l.strip() and not is_benign_fallback(l)]
+            serious = [
+                l for l in new_raw.splitlines()
+                if l.strip()
+                and re.match(r"^\d{4}-\d{2}-\d{2}T", l)
+                and not is_benign_fallback(l)
+            ]
             if serious and cooldown_ok(state.get("last_error_alert"), now, args.alert_cooldown_minutes):
                 alerts.append((
                     f"❌ שגיאות חדשות: {len(serious)}",

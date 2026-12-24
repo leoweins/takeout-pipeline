@@ -2309,9 +2309,10 @@ class RunLogger:
         if self.dry_run:
             return
         self.logs_dir.mkdir(parents=True, exist_ok=True)
+        err_one_line = safe_error_text(msg, 4000).replace("\r", " ").replace("\n", " ")
         line = (
             f"{datetime.now(timezone.utc).isoformat()} run={self.run_id} stage={stage or '-'} "
-            f"src={src or '-'} error={safe_error_text(msg, 4000)}\n"
+            f"src={src or '-'} error={err_one_line}\n"
         )
         with self._err_lock:
             with (self.logs_dir / "errors.log").open("a", encoding="utf-8") as fh:
