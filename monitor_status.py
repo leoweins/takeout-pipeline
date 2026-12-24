@@ -685,7 +685,7 @@ def run_cron(args) -> int:
         if not summary_txt:
             report, _data = build_report(include_onedrive=False)
             summary_txt = report
-        alerts.append(("🏁 Takeout pipeline הסתיים", summary_txt[:3300], False))
+        alerts.append(("🏁 Takeout pipeline הסתיים", summary_txt[:3300], True))
         state["finished_notified"] = True
         state["finished_at"] = now.isoformat()
 
@@ -743,7 +743,7 @@ def run_cron(args) -> int:
                 "work/logs/run_full_<UTC>.log ועדכן את work/last_run_log.txt. אם יש שגיאות חמורות חדשות — "
                 "בדוק את סוף work/logs/errors.log והלוג וטפל בזהירות בלי למחוק או לשנות קבצים במקור (Google Drive) "
                 "ובלי לשנות פרופיל/איכות ללא אישור המשתמש. אל תחשוף טוקנים או פרטי rclone config. "
-                "תמיד שלח דוח קצר גם כאן בשיחה."
+                "תמיד שלח דוח קצר גם כאן בשיחה. אם הריצה הסתיימה בהצלחה — שלח כאן הודעה חגיגית ומפורטת (כמה פריטים, נפח מקור/פלט/חיסכון, משך, מצב OneDrive, קבצים שנשמרו מקורית), אשר שהסיכום נשלח ב-ntfy, והסר את שורת ה-cron של monitor_status.py --cron אם הריצה הסתיימה."
             )
             ok, msg = spawn_llm_alert(prompt_text, args)
             state["last_llm_call"] = now.isoformat()
